@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator
 from contextlib import suppress
 from traceback import StackSummary
@@ -19,6 +20,26 @@ class ExceptionHandlerDict(TypedDict):
 
 
 ExceptionHandler: TypeAlias = Callable[["Scheduler", ExceptionHandlerDict], None]
+
+
+class _PendingJobs(asyncio.Queue[Job[object]]):
+    def _init(self, maxsize: int) -> None:
+        self._queue: OrderedDict[Job[object], None] = OrderedDict()
+
+    def _put(self, job: Job[object]) -> None:
+        self._queue[job] = None
+
+    def _get(self) -> Job[object]:
+        return self._queue.popitem(last=False)[0]
+
+    def discard(self, job: Job[object]) -> bool:
+        if job not in self._queue:
+            return False
+        # Use the normal dequeue path so only one blocked putter is woken.
+        self._queue.move_to_end(job, last=False)
+        self.get_nowait()
+        self.task_done()
+        return True
 
 
 class Scheduler(Collection[Job[object]]):
@@ -57,7 +78,7 @@ class Scheduler(Collection[Job[object]]):
         self._exception_handler = exception_handler
         self._failed_tasks: asyncio.Queue[asyncio.Task[object] | None] = asyncio.Queue()
         self._failed_task: asyncio.Task[None] | None = None
-        self._pending: asyncio.Queue[Job[object]] = asyncio.Queue(maxsize=pending_limit)
+        self._pending = _PendingJobs(maxsize=pending_limit)
         self._closed = False
 
     def __iter__(self) -> Iterator[Job[Any]]:
@@ -113,11 +134,14 @@ class Scheduler(Collection[Job[object]]):
     def closed(self) -> bool:
         return self._closed
 
+    def _check_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("Scheduling a new job after closing")
+
     async def spawn(
         self, coro: Coroutine[object, object, _T], name: str | None = None
     ) -> Job[_T]:
-        if self._closed:
-            raise RuntimeError("Scheduling a new job after closing")
+        self._check_open()
         if self._failed_task is None:
             self._failed_task = asyncio.create_task(self._wait_failed())
         else:
@@ -131,10 +155,13 @@ class Scheduler(Collection[Job[object]]):
             try:
                 # wait for free slot in queue
                 await self._pending.put(job)
-            except asyncio.CancelledError:
+                self._check_open()
+            except (asyncio.CancelledError, RuntimeError):
                 await job.close()
                 raise
         self._jobs.add(job)
+        if not should_start:
+            self._start_pending()
         return job
 
     def shield(self, arg: _FutureLike[_T]) -> asyncio.Future[_T]:
@@ -204,6 +231,7 @@ class Scheduler(Collection[Job[object]]):
             # all job will be started on closing
             while not self._pending.empty():
                 self._pending.get_nowait()
+                self._pending.task_done()
 
             for f in self._shields:
                 f.cancel()
@@ -228,22 +256,22 @@ class Scheduler(Collection[Job[object]]):
     def exception_handler(self) -> ExceptionHandler | None:
         return self._exception_handler
 
+    def _discard_pending(self, job: Job[object]) -> None:
+        if self._pending.discard(job):
+            self._jobs.discard(job)
+
     def _done(self, job: Job[object]) -> None:
         self._jobs.discard(job)
-        if not self.pending_count:
+        self._start_pending()
+
+    def _start_pending(self) -> None:
+        limit = self._limit
+        if self._closed or limit is None:
             return
-        # No pending jobs when limit is None
-        # Safe to subtract.
-        ntodo = self._limit - self.active_count  # type: ignore[operator]
-        i = 0
-        while i < ntodo:
-            if not self.pending_count:
-                return
+        while self.pending_count and self.active_count < limit:
             new_job = self._pending.get_nowait()
-            if new_job.closed:
-                continue
+            self._pending.task_done()
             new_job._start()
-            i += 1
 
     async def _wait_failed(self) -> None:
         # a coroutine for waiting failed tasks

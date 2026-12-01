@@ -120,6 +120,8 @@ class Job(Generic[_T]):
     async def _close(self, timeout: float | None) -> None:
         self._closed = True
         if self._task is None:
+            assert self._scheduler is not None
+            self._scheduler._discard_pending(self)
             # the task is closed immediately without actual execution
             # it prevents a warning like
             # RuntimeWarning: coroutine 'coro' was never awaited
