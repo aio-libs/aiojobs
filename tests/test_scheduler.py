@@ -251,6 +251,34 @@ async def test_wait_with_timeout(scheduler: Scheduler) -> None:
     assert len(scheduler) == 0
 
 
+async def test_wait_timeout_closes_queued_job_without_running_it(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1)
+    release = asyncio.Event()
+    queued_started = asyncio.Event()
+
+    async def run_queued() -> None:
+        queued_started.set()
+
+    active_job = await scheduler.spawn(release.wait())
+    queued_job = await scheduler.spawn(run_queued())
+    assert queued_job.pending
+
+    with pytest.raises(asyncio.TimeoutError):
+        await queued_job.wait(timeout=0)
+
+    assert queued_job.closed
+    assert queued_job not in scheduler
+    assert scheduler.pending_count == 0
+    assert active_job.active
+
+    await scheduler.close()
+    assert not queued_started.is_set()
+    with pytest.raises(asyncio.CancelledError):
+        await queued_job.wait()
+
+
 async def test_timeout_on_closing(make_scheduler: _MakeScheduler) -> None:
     exc_handler = mock.Mock()
     scheduler = await make_scheduler(exception_handler=exc_handler, close_timeout=0.01)
