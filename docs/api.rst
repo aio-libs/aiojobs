@@ -203,7 +203,7 @@ Job
 
       Wait for job finishing.
 
-      If *timeout* exceeded :exc:`asyncio.TimeoutError` raised.
+      If *timeout* exceeded :exc:`TimeoutError` raised.
 
       The job is in *closed* state after finishing the method.
 
@@ -212,7 +212,7 @@ Job
 
       Close the job.
 
-      If *timeout* exceeded :exc:`asyncio.TimeoutError` raised.
+      If *timeout* exceeded :exc:`TimeoutError` raised.
 
       The job is in *closed* state after finishing the method.
 

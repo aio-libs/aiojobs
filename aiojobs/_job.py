@@ -1,7 +1,6 @@
 import asyncio
 import sys
 import traceback
-from asyncio import timeout as asyncio_timeout
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Generic, TypeVar
 
@@ -81,7 +80,7 @@ class Job(Generic[_T]):
             self._task.set_name(name)
 
     async def _do_wait(self, timeout: float | None) -> _T:
-        async with asyncio_timeout(timeout):
+        async with asyncio.timeout(timeout):
             # TODO: add a test for waiting for a pending coro
             await self._started
             assert self._task is not None  # Task should have been created before this.
@@ -127,7 +126,7 @@ class Job(Generic[_T]):
         # self._scheduler is None after _done_callback()
         scheduler = self._scheduler
         try:
-            async with asyncio_timeout(timeout):
+            async with asyncio.timeout(timeout):
                 await self._task
         except asyncio.CancelledError:
             # Either the cancelled job finished or the task running
@@ -161,7 +160,7 @@ class Job(Generic[_T]):
         self._task.add_done_callback(self._done_callback)
         self._started.set_result(None)
 
-    def _done_callback(self, task: "asyncio.Task[_T]") -> None:
+    def _done_callback(self, task: asyncio.Task[_T]) -> None:
         assert self._scheduler is not None
         scheduler = self._scheduler
         scheduler._done(self)

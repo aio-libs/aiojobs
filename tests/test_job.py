@@ -158,7 +158,7 @@ async def test_job_close_timeout(make_scheduler: _MakeScheduler) -> None:
     job = await scheduler.spawn(coro())
     await fut1
 
-    with pytest.raises(asyncio.TimeoutError):
+    with pytest.raises(TimeoutError):
         await job.close()
     assert not handler.called
 
