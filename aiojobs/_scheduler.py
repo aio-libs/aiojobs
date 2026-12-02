@@ -18,7 +18,6 @@ ExceptionHandler = Callable[["Scheduler", dict[str, Any]], None]
 
 
 class Scheduler(Collection[Job[object]]):
-
     __slots__ = (
         "_jobs",
         "_shields",
