@@ -1,20 +1,14 @@
 import asyncio
-from asyncio import timeout as asyncio_timeout
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator
 from contextlib import suppress
 from types import TracebackType
-from typing import (
-    Any,
-    Self,
-    TypeVar,
-    Union,
-)
+from typing import Any, Self, TypeAlias, TypeVar
 
 from ._job import Job
 
 _T = TypeVar("_T")
-_FutureLike = Union["asyncio.Future[_T]", Awaitable[_T]]
-ExceptionHandler = Callable[["Scheduler", dict[str, Any]], None]
+_FutureLike: TypeAlias = asyncio.Future[_T] | Awaitable[_T]
+ExceptionHandler: TypeAlias = Callable[["Scheduler", dict[str, Any]], None]
 
 
 class Scheduler(Collection[Job[object]]):
@@ -74,7 +68,7 @@ class Scheduler(Collection[Job[object]]):
             state += " "
         return f"<Scheduler {state}jobs={len(self)}>"
 
-    async def __aenter__(self: Self) -> Self:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(
@@ -133,7 +127,7 @@ class Scheduler(Collection[Job[object]]):
         self._jobs.add(job)
         return job
 
-    def shield(self, arg: _FutureLike[_T]) -> "asyncio.Future[_T]":
+    def shield(self, arg: _FutureLike[_T]) -> asyncio.Future[_T]:
         inner = asyncio.ensure_future(arg)
         if inner.done():
             return inner
@@ -146,7 +140,7 @@ class Scheduler(Collection[Job[object]]):
         loop = inner.get_loop()
         outer = loop.create_future()
 
-        def _inner_done_callback(inner: "asyncio.Task[object]") -> None:
+        def _inner_done_callback(inner: asyncio.Task[object]) -> None:
             if outer.cancelled():
                 if not inner.cancelled():
                     inner.exception()
@@ -161,7 +155,7 @@ class Scheduler(Collection[Job[object]]):
                 else:
                     outer.set_result(inner.result())
 
-        def _outer_done_callback(outer: "asyncio.Future[object]") -> None:
+        def _outer_done_callback(outer: asyncio.Future[object]) -> None:
             if not inner.done():
                 inner.remove_done_callback(_inner_done_callback)
 
@@ -172,8 +166,8 @@ class Scheduler(Collection[Job[object]]):
     async def wait_and_close(self, timeout: float | None = None) -> None:
         if timeout is None:
             timeout = self._wait_timeout
-        with suppress(asyncio.TimeoutError):
-            async with asyncio_timeout(timeout):
+        with suppress(TimeoutError):
+            async with asyncio.timeout(timeout):
                 while self._jobs or self._shields:
                     gather = asyncio.gather(
                         *(job._wait() for job in self._jobs),
@@ -242,11 +236,8 @@ class Scheduler(Collection[Job[object]]):
             task = await self._failed_tasks.get()
             if task is None:
                 return  # closing
-            try:
+            # Await the failed task to suppress the "exception was never
+            # retrieved" warning; call_exception_handler() has already been
+            # called by Job._done_callback.
+            with suppress(Exception):
                 await task  # should raise exception
-            except Exception:
-                # Cleanup a warning
-                # self.call_exception_handler() is already called
-                # by Job._add_done_callback
-                # Thus we caught an task exception and we are good citizens
-                pass

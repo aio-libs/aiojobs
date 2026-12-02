@@ -1,21 +1,16 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from functools import wraps
-from typing import (
-    Any,
-    TypeVar,
-    Union,
-)
+from typing import Any, TypeVar
 
 from aiohttp import web
 
 from ._job import Job
-from ._scheduler import Scheduler
+from ._scheduler import Scheduler, _FutureLike
 
 __all__ = ("setup", "spawn", "get_scheduler", "get_scheduler_from_app", "atomic")
 
 _T = TypeVar("_T")
-_FutureLike = Union["asyncio.Future[_T]", Awaitable[_T]]
 _RequestView = TypeVar("_RequestView", bound=web.Request | web.View)
 
 
@@ -41,7 +36,7 @@ async def spawn(request: web.Request, coro: Coroutine[object, object, _T]) -> Jo
     return await get_scheduler(request).spawn(coro)
 
 
-def shield(request: web.Request, arg: _FutureLike[_T]) -> "asyncio.Future[_T]":
+def shield(request: web.Request, arg: _FutureLike[_T]) -> asyncio.Future[_T]:
     return get_scheduler(request).shield(arg)
 
 

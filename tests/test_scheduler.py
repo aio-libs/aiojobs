@@ -1,5 +1,4 @@
 import asyncio
-from asyncio import timeout as asyncio_timeout
 from collections.abc import Awaitable, Callable
 from typing import NoReturn
 from unittest import mock
@@ -239,7 +238,7 @@ async def test_wait_with_timeout(scheduler: Scheduler) -> None:
         await asyncio.sleep(1)
 
     job = await scheduler.spawn(coro())
-    with pytest.raises(asyncio.TimeoutError):
+    with pytest.raises(TimeoutError):
         await job.wait(timeout=0.01)
     assert job.closed
     assert len(scheduler) == 0
@@ -305,7 +304,7 @@ async def test_pending_limit(make_scheduler: _MakeScheduler) -> None:
 async def test_pending_queue_infinite(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await fut
 
     fut1: asyncio.Future[None] = asyncio.Future()
@@ -325,7 +324,7 @@ async def test_pending_queue_infinite(make_scheduler: _MakeScheduler) -> None:
 async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1, pending_limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await asyncio.sleep(0)
         await fut
 
@@ -341,9 +340,9 @@ async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
     assert scheduler.active_count == 1
     assert scheduler.pending_count == 1
 
-    with pytest.raises(asyncio.TimeoutError):
+    with pytest.raises(TimeoutError):
         # try to wait for 1 sec to add task to pending queue
-        async with asyncio_timeout(1):
+        async with asyncio.timeout(1):
             await scheduler.spawn(coro(fut3))
 
     assert scheduler.active_count == 1
@@ -355,7 +354,7 @@ async def test_scheduler_concurrency_pending_limit(
 ) -> None:
     scheduler = await make_scheduler(limit=1, pending_limit=1)
 
-    async def coro(fut: "asyncio.Future[object]") -> None:
+    async def coro(fut: asyncio.Future[object]) -> None:
         await fut
 
     futures: list[asyncio.Future[object]] = [asyncio.Future() for _ in range(3)]
@@ -389,7 +388,7 @@ async def test_scheduler_concurrency_pending_limit(
 async def test_scheduler_concurrency_limit(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await fut
 
     assert scheduler.active_count == 0
@@ -429,7 +428,7 @@ async def test_scheduler_concurrency_limit(make_scheduler: _MakeScheduler) -> No
 async def test_resume_closed_task(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await fut
 
     assert scheduler.active_count == 0
