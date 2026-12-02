@@ -16,12 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkhout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
           python-version: 3.13
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-3.13-${{ hashFiles('requirements/*.txt') }}
@@ -36,15 +36,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkhout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Setup Python 3.13
         uses: actions/setup-python@v7
         with:
           python-version: 3.13
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-3.9-${{ hashFiles('requirements/*.txt') }}
+          key: ${{ runner.os }}-pip-3.13-${{ hashFiles('requirements/*.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
       - run: make setup
@@ -55,16 +55,11 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-         pyver: ['3.9', '3.10', '3.11', '3.12', '3.13']
-         experimental: [false]
-         include:
-           - pyver: "3.14"
-             experimental: true
+         pyver: ['3.11', '3.12', '3.13', '3.14', '3.15']
       fail-fast: true
-    continue-on-error: ${{ matrix.experimental }}
     steps:
       - name: Checkhout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Setup Python ${{ matrix.pyver }}
         uses: actions/setup-python@v7
         with:
@@ -109,7 +104,7 @@ jobs:
     if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
     steps:
     - name: Checkout
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
     - name: Setup Python
       uses: actions/setup-python@v7
       with:

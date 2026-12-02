@@ -1,17 +1,11 @@
 import asyncio
-import sys
-from collections.abc import Awaitable
-from typing import Callable, List, NoReturn
+from collections.abc import Awaitable, Callable
+from typing import NoReturn
 from unittest import mock
 
 import pytest
 
 from aiojobs import Job, Scheduler
-
-if sys.version_info >= (3, 11):
-    from asyncio import timeout as asyncio_timeout
-else:
-    from async_timeout import timeout as asyncio_timeout
 
 _MakeScheduler = Callable[..., Awaitable[Scheduler]]
 
@@ -20,7 +14,6 @@ def test_ctor(scheduler: Scheduler) -> None:
     assert len(scheduler) == 0
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="Requires Python 3.10+")
 def test_ctor_without_loop() -> None:
     scheduler = Scheduler()
     assert len(scheduler) == 0
@@ -38,7 +31,6 @@ async def test_spawn(scheduler: Scheduler) -> None:
     assert job in scheduler
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="Requires Python 3.10+")
 async def test_spawn_non_bound_loop() -> None:
     loop = asyncio.get_running_loop()
 
@@ -63,7 +55,6 @@ async def test_spawn_non_bound_loop() -> None:
     await scheduler.close()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="Requires Python 3.10+")
 def test_spawn_with_different_loop() -> None:
     async def func() -> None:
         await asyncio.sleep(1)
@@ -247,7 +238,7 @@ async def test_wait_with_timeout(scheduler: Scheduler) -> None:
         await asyncio.sleep(1)
 
     job = await scheduler.spawn(coro())
-    with pytest.raises(asyncio.TimeoutError):
+    with pytest.raises(TimeoutError):
         await job.wait(timeout=0.01)
     assert job.closed
     assert len(scheduler) == 0
@@ -313,7 +304,7 @@ async def test_pending_limit(make_scheduler: _MakeScheduler) -> None:
 async def test_pending_queue_infinite(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await fut
 
     fut1: asyncio.Future[None] = asyncio.Future()
@@ -333,7 +324,7 @@ async def test_pending_queue_infinite(make_scheduler: _MakeScheduler) -> None:
 async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1, pending_limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await asyncio.sleep(0)
         await fut
 
@@ -349,9 +340,9 @@ async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
     assert scheduler.active_count == 1
     assert scheduler.pending_count == 1
 
-    with pytest.raises(asyncio.TimeoutError):
+    with pytest.raises(TimeoutError):
         # try to wait for 1 sec to add task to pending queue
-        async with asyncio_timeout(1):
+        async with asyncio.timeout(1):
             await scheduler.spawn(coro(fut3))
 
     assert scheduler.active_count == 1
@@ -363,10 +354,10 @@ async def test_scheduler_concurrency_pending_limit(
 ) -> None:
     scheduler = await make_scheduler(limit=1, pending_limit=1)
 
-    async def coro(fut: "asyncio.Future[object]") -> None:
+    async def coro(fut: asyncio.Future[object]) -> None:
         await fut
 
-    futures: List[asyncio.Future[object]] = [asyncio.Future() for _ in range(3)]
+    futures: list[asyncio.Future[object]] = [asyncio.Future() for _ in range(3)]
     jobs = []
 
     async def spawn() -> None:
@@ -397,7 +388,7 @@ async def test_scheduler_concurrency_pending_limit(
 async def test_scheduler_concurrency_limit(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await fut
 
     assert scheduler.active_count == 0
@@ -437,7 +428,7 @@ async def test_scheduler_concurrency_limit(make_scheduler: _MakeScheduler) -> No
 async def test_resume_closed_task(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 
-    async def coro(fut: "asyncio.Future[None]") -> None:
+    async def coro(fut: asyncio.Future[None]) -> None:
         await fut
 
     assert scheduler.active_count == 0
@@ -659,11 +650,3 @@ async def test_wait_and_close_exception(make_scheduler: _MakeScheduler) -> None:
     if asyncio.get_running_loop().get_debug():
         expect["source_traceback"] = mock.ANY
     exc_handler.assert_called_with(scheduler, expect)
-
-
-@pytest.mark.skipif(sys.version_info >= (3, 10), reason="Requires Python<3.10")
-def test_scheduler_must_be_created_within_running_loop() -> None:
-    with pytest.raises(RuntimeError) as exc_info:
-        Scheduler(close_timeout=0, limit=0, pending_limit=0, exception_handler=None)
-
-    assert exc_info.match("no (current|running) event loop")
