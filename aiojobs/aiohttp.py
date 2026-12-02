@@ -1,10 +1,8 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from functools import wraps
 from typing import (
     Any,
-    Callable,
-    Optional,
     TypeVar,
     Union,
 )
@@ -31,11 +29,11 @@ def get_scheduler(request: web.Request) -> Scheduler:
     return scheduler
 
 
-def get_scheduler_from_app(app: web.Application) -> Optional[Scheduler]:
+def get_scheduler_from_app(app: web.Application) -> Scheduler | None:
     return app.get(AIOJOBS_SCHEDULER)
 
 
-def get_scheduler_from_request(request: web.Request) -> Optional[Scheduler]:
+def get_scheduler_from_request(request: web.Request) -> Scheduler | None:
     return request.config_dict.get(AIOJOBS_SCHEDULER)
 
 

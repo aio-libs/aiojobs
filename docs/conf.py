@@ -23,7 +23,6 @@
 import codecs
 import os
 import re
-from typing import Dict
 
 _docs_path = os.path.dirname(__file__)
 _version_path = os.path.abspath(
@@ -159,7 +158,7 @@ htmlhelp_basename = "aiojobsdoc"
 
 # -- Options for LaTeX output ---------------------------------------------
 
-latex_elements: Dict[str, str] = {
+latex_elements: dict[str, str] = {
     # The paper size ('letterpaper' or 'a4paper').
     #
     # 'papersize': 'letterpaper',

@@ -1,17 +1,12 @@
 import asyncio
-import sys
-from collections.abc import Awaitable
-from typing import Callable, List, NoReturn
+from asyncio import timeout as asyncio_timeout
+from collections.abc import Awaitable, Callable
+from typing import NoReturn
 from unittest import mock
 
 import pytest
 
 from aiojobs import Job, Scheduler
-
-if sys.version_info >= (3, 11):
-    from asyncio import timeout as asyncio_timeout
-else:
-    from async_timeout import timeout as asyncio_timeout
 
 _MakeScheduler = Callable[..., Awaitable[Scheduler]]
 
@@ -20,7 +15,6 @@ def test_ctor(scheduler: Scheduler) -> None:
     assert len(scheduler) == 0
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="Requires Python 3.10+")
 def test_ctor_without_loop() -> None:
     scheduler = Scheduler()
     assert len(scheduler) == 0
@@ -38,7 +32,6 @@ async def test_spawn(scheduler: Scheduler) -> None:
     assert job in scheduler
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="Requires Python 3.10+")
 async def test_spawn_non_bound_loop() -> None:
     loop = asyncio.get_running_loop()
 
@@ -63,7 +56,6 @@ async def test_spawn_non_bound_loop() -> None:
     await scheduler.close()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="Requires Python 3.10+")
 def test_spawn_with_different_loop() -> None:
     async def func() -> None:
         await asyncio.sleep(1)
@@ -366,7 +358,7 @@ async def test_scheduler_concurrency_pending_limit(
     async def coro(fut: "asyncio.Future[object]") -> None:
         await fut
 
-    futures: List[asyncio.Future[object]] = [asyncio.Future() for _ in range(3)]
+    futures: list[asyncio.Future[object]] = [asyncio.Future() for _ in range(3)]
     jobs = []
 
     async def spawn() -> None:
@@ -659,11 +651,3 @@ async def test_wait_and_close_exception(make_scheduler: _MakeScheduler) -> None:
     if asyncio.get_running_loop().get_debug():
         expect["source_traceback"] = mock.ANY
     exc_handler.assert_called_with(scheduler, expect)
-
-
-@pytest.mark.skipif(sys.version_info >= (3, 10), reason="Requires Python<3.10")
-def test_scheduler_must_be_created_within_running_loop() -> None:
-    with pytest.raises(RuntimeError) as exc_info:
-        Scheduler(close_timeout=0, limit=0, pending_limit=0, exception_handler=None)
-
-    assert exc_info.match("no (current|running) event loop")
