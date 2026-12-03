@@ -1,14 +1,24 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator
 from contextlib import suppress
+from traceback import StackSummary
 from types import TracebackType
-from typing import Any, Self, TypeAlias, TypeVar
+from typing import Any, NotRequired, Self, TypeAlias, TypedDict, TypeVar
 
 from ._job import Job
 
 _T = TypeVar("_T")
 _FutureLike: TypeAlias = asyncio.Future[_T] | Awaitable[_T]
-ExceptionHandler: TypeAlias = Callable[["Scheduler", dict[str, Any]], None]
+
+
+class ExceptionHandlerDict(TypedDict):
+    message: str
+    job: Job[Any]
+    exception: BaseException
+    source_traceback: NotRequired[StackSummary]
+
+
+ExceptionHandler: TypeAlias = Callable[["Scheduler", ExceptionHandlerDict], None]
 
 
 class Scheduler(Collection[Job[object]]):
@@ -202,9 +212,9 @@ class Scheduler(Collection[Job[object]]):
             self._failed_tasks.put_nowait(None)
             await self._failed_task
 
-    def call_exception_handler(self, context: dict[str, Any]) -> None:
+    def call_exception_handler(self, context: ExceptionHandlerDict) -> None:
         if self._exception_handler is None:
-            asyncio.get_running_loop().call_exception_handler(context)
+            asyncio.get_running_loop().call_exception_handler(dict(context))
         else:
             self._exception_handler(self, context)
 
