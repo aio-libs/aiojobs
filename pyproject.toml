@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aiojobs"
-dynamic = ["version"]
+version = "1.4.0"
 description = "Job scheduler for managing background tasks (asyncio)"
 readme = { file = "README.rst", content-type = "text/x-rst" }
 maintainers = [{ name = "aiohttp team", email = "team@aiohttp.org" }]
@@ -62,9 +62,6 @@ dev = [
 [tool.setuptools]
 packages = ["aiojobs"]
 include-package-data = true
-
-[tool.setuptools.dynamic]
-version = { attr = "aiojobs.__version__" }
 
 [tool.ruff]
 target-version = "py311"
