@@ -20,30 +20,21 @@
 # import sys
 # sys.path.insert(0, os.path.abspath('.'))
 
-import codecs
 import os
 import re
+import tomllib
 
 _docs_path = os.path.dirname(__file__)
-_version_path = os.path.abspath(
-    os.path.join(_docs_path, "..", "aiojobs", "__init__.py")
+_pyproject_path = os.path.abspath(os.path.join(_docs_path, "..", "pyproject.toml"))
+with open(_pyproject_path, "rb") as fp:
+    _version = tomllib.load(fp)["project"]["version"]
+match = re.match(
+    r"(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(?P<tag>.*)$",
+    _version,
 )
-_version_info = None
-with codecs.open(_version_path, "r", "latin1") as fp:
-    match = re.search(
-        r'^__version__ = "'
-        r"(?P<major>\d+)"
-        r"\.(?P<minor>\d+)"
-        r"\.(?P<patch>\d+)"
-        r'(?P<tag>.*)?"$',
-        fp.read(),
-        re.M,
-    )
-    if match is not None:
-        _version_info = match.groupdict()
-
-if _version_info is None:
+if match is None:
     raise RuntimeError("Unable to determine version.")
+_version_info = match.groupdict()
 
 
 # -- General configuration ------------------------------------------------

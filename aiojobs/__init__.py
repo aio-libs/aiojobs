@@ -6,11 +6,12 @@ asyncio applications.
 """
 
 import warnings
+from importlib.metadata import version
 
 from ._job import Job
 from ._scheduler import ExceptionHandler, Scheduler
 
-__version__ = "1.4.0"
+__version__ = version("aiojobs")
 
 
 async def create_scheduler(

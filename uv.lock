@@ -178,6 +178,7 @@ wheels = [
 
 [[package]]
 name = "aiojobs"
+version = "1.4.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
