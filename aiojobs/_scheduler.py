@@ -185,6 +185,12 @@ class Scheduler(Collection[Job[object]]):
                         return_exceptions=True,
                     )
                     await asyncio.shield(gather)
+                    # Since Python 3.12 gather() over already finished futures
+                    # completes synchronously (also for jobs with an eager task
+                    # factory), so the await above may not yield and the queued
+                    # done callbacks that remove finished jobs and shields
+                    # never run. Yield explicitly to avoid a livelock.
+                    await asyncio.sleep(0)
         await self.close()
 
     async def close(self) -> None:

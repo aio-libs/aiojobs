@@ -1,6 +1,8 @@
 import asyncio
-from collections.abc import Awaitable, Callable
-from typing import NoReturn
+import sys
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from typing import Any, NoReturn
 from unittest import mock
 
 import pytest
@@ -551,6 +553,84 @@ async def test_wait_and_close(scheduler: Scheduler) -> None:
     assert len(scheduler._shields) == 0  # type: ignore[unreachable]
     assert len(scheduler._jobs) == 0
     assert scheduler.closed
+
+
+@contextmanager
+def _fail_on_drain_spin() -> Iterator[list[int]]:
+    """Count gather() calls made by wait_and_close() itself.
+
+    A second call means the drain loop went around without the done callbacks
+    of finished jobs/shields running; raise instead of livelocking the test.
+    """
+    orig_gather = asyncio.gather
+    calls = [0]
+
+    def gather(*aws: Any, return_exceptions: bool = False) -> Any:
+        if sys._getframe(1).f_code.co_name == "wait_and_close":
+            calls[0] += 1
+            if calls[0] > 1:
+                for aw in aws:
+                    if asyncio.iscoroutine(aw):
+                        aw.close()
+                raise RuntimeError("wait_and_close() did not yield to callbacks")
+        return orig_gather(*aws, return_exceptions=return_exceptions)
+
+    with mock.patch("asyncio.gather", gather):
+        yield calls
+
+
+async def test_wait_and_close_finished_shield(scheduler: Scheduler) -> None:
+    # Regression test for #623: a shielded future that has finished, but whose
+    # _shields.discard callback has not run yet, livelocked wait_and_close().
+    event = asyncio.Event()
+
+    async def inner() -> str:
+        event.set()  # wakes the test before inner's done callbacks run
+        return "ok"
+
+    outer = scheduler.shield(inner())
+    await event.wait()
+    assert len(scheduler._shields) == 1
+    assert all(f.done() for f in scheduler._shields)
+
+    with _fail_on_drain_spin() as calls:
+        await scheduler.wait_and_close()
+
+    assert calls == [1]
+    assert await outer == "ok"
+    assert not scheduler._shields
+    assert scheduler.closed
+
+
+if sys.version_info >= (3, 12):  # eager_task_factory is new in 3.12
+
+    async def test_wait_and_close_finished_job_eager_tasks(
+        scheduler: Scheduler,
+    ) -> None:
+        # Same livelock as #623, but through _jobs: with an eager task factory the
+        # task wrapping job._wait() of a finished job completes synchronously.
+        loop = asyncio.get_running_loop()
+        event = asyncio.Event()
+
+        async def coro() -> None:
+            await asyncio.sleep(0)
+            event.set()  # wakes the test before the job's done callback runs
+
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            job = await scheduler.spawn(coro())
+            await event.wait()
+            assert job in scheduler
+            assert job._task is not None and job._task.done()
+
+            with _fail_on_drain_spin() as calls:
+                await scheduler.wait_and_close()
+        finally:
+            loop.set_task_factory(None)
+
+        assert calls == [1]
+        assert not scheduler._jobs
+        assert scheduler.closed
 
 
 async def test_wait_and_close_timeout(scheduler: Scheduler) -> None:
