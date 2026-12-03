@@ -1,0 +1,3 @@
+Fixed ``Scheduler.wait_and_close()`` livelocking on Python 3.12+ when a shielded
+future (or, with an eager task factory, a job) had already finished but its
+done callback had not run yet.

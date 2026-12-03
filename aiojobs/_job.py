@@ -3,15 +3,10 @@ import contextvars
 import sys
 import traceback
 from collections.abc import Coroutine
-from typing import TYPE_CHECKING, Generic, Optional, TypeVar
-
-if sys.version_info >= (3, 11):
-    from asyncio import timeout as asyncio_timeout
-else:
-    from async_timeout import timeout as asyncio_timeout
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 if TYPE_CHECKING:
-    from ._scheduler import Scheduler
+    from ._scheduler import ExceptionHandlerDict, Scheduler
 else:
     Scheduler = None
 
@@ -35,18 +30,18 @@ class Job(Generic[_T]):
         self,
         coro: Coroutine[object, object, _T],
         scheduler: Scheduler,
-        name: Optional[str] = None,
+        name: str | None = None,
     ):
         self._coro = coro
-        self._context: Optional[contextvars.Context] = contextvars.copy_context()
-        self._scheduler: Optional[Scheduler] = scheduler
+        self._context: contextvars.Context | None = contextvars.copy_context()
+        self._scheduler: Scheduler | None = scheduler
         self._name = name
         loop = asyncio.get_running_loop()
         self._started = loop.create_future()
 
         self._closed = False
         self._explicit = False
-        self._task: Optional[asyncio.Task[_T]] = None
+        self._task: asyncio.Task[_T] | None = None
 
         tb = traceback.extract_stack(sys._getframe(2)) if loop.get_debug() else None
         self._source_traceback = tb
@@ -74,7 +69,7 @@ class Job(Generic[_T]):
     def closed(self) -> bool:
         return self._closed
 
-    def get_name(self) -> Optional[str]:
+    def get_name(self) -> str | None:
         """Get the task name.
 
         See https://docs.python.org/3/library/asyncio-task.html#asyncio.Task.get_name.
@@ -87,14 +82,14 @@ class Job(Generic[_T]):
         if self._task is not None:
             self._task.set_name(name)
 
-    async def _do_wait(self, timeout: Optional[float]) -> _T:
-        async with asyncio_timeout(timeout):
+    async def _do_wait(self, timeout: float | None) -> _T:
+        async with asyncio.timeout(timeout):
             # TODO: add a test for waiting for a pending coro
             await self._started
             assert self._task is not None  # Task should have been created before this.
             return await self._task
 
-    async def _wait(self, *, timeout: Optional[float] = None) -> _T:
+    async def _wait(self, *, timeout: float | None = None) -> _T:
         assert self._scheduler is not None  # Only removed when not _closed.
         scheduler = self._scheduler
         try:
@@ -106,14 +101,14 @@ class Job(Generic[_T]):
             await self._close(scheduler.close_timeout)
             raise
 
-    async def wait(self, *, timeout: Optional[float] = None) -> _T:
+    async def wait(self, *, timeout: float | None = None) -> _T:
         if self._closed:
             assert self._task is not None  # Task must have been created if closed.
             return await self._task
         self._explicit = True
         return await self._wait(timeout=timeout)
 
-    async def close(self, *, timeout: Optional[float] = None) -> None:
+    async def close(self, *, timeout: float | None = None) -> None:
         if self._closed:
             return
         self._explicit = True
@@ -122,7 +117,7 @@ class Job(Generic[_T]):
             timeout = self._scheduler.close_timeout
         await self._close(timeout)
 
-    async def _close(self, timeout: Optional[float]) -> None:
+    async def _close(self, timeout: float | None) -> None:
         self._closed = True
         if self._task is None:
             # the task is closed immediately without actual execution
@@ -134,33 +129,20 @@ class Job(Generic[_T]):
         # self._scheduler is None after _done_callback()
         scheduler = self._scheduler
         try:
-            async with asyncio_timeout(timeout):
-                if sys.version_info >= (3, 11):
-                    await self._task
-                else:
-                    # Cancelling the current task would be forwarded to
-                    # self._task through _fut_waiter, making the two
-                    # cancellation sources indistinguishable; shield the
-                    # job so an external cancellation leaves it running
-                    # and detectable below.
-                    await asyncio.shield(self._task)
+            async with asyncio.timeout(timeout):
+                await self._task
         except asyncio.CancelledError:
             # Either the cancelled job finished or the task running
             # close() was itself cancelled; re-raise in the second case
             # so callers stay cancellable.
-            if sys.version_info >= (3, 11):
-                ctask = asyncio.current_task()
-                assert ctask is not None
-                if ctask.cancelling() > 0:
-                    raise
-            elif not self._task.done():
-                # The job is still running, so the CancelledError cannot
-                # have come from awaiting it.
+            ctask = asyncio.current_task()
+            assert ctask is not None
+            if ctask.cancelling() > 0:
                 raise
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             if self._explicit:
                 raise
-            context = {
+            context: ExceptionHandlerDict = {
                 "message": "Job closing timed out",
                 "job": self,
                 "exception": exc,
@@ -180,9 +162,10 @@ class Job(Generic[_T]):
         loop = asyncio.get_running_loop()
         context = self._context
         assert context is not None  # _start runs once per job.
-        if sys.version_info >= (3, 11) and loop.get_task_factory() is None:
+        if loop.get_task_factory() is None:
             self._task = loop.create_task(self._coro, name=self._name, context=context)
         else:
+            # Custom task factories may not accept the context= keyword.
             self._task = context.run(loop.create_task, self._coro, name=self._name)
         # The task owns the context from here on; dropping the reference
         # lets a finished job release spawn-time context variable values.
@@ -190,7 +173,7 @@ class Job(Generic[_T]):
         self._task.add_done_callback(self._done_callback)
         self._started.set_result(None)
 
-    def _done_callback(self, task: "asyncio.Task[_T]") -> None:
+    def _done_callback(self, task: asyncio.Task[_T]) -> None:
         assert self._scheduler is not None
         scheduler = self._scheduler
         scheduler._done(self)
@@ -207,7 +190,11 @@ class Job(Generic[_T]):
 
     def _report_exception(self, exc: BaseException) -> None:
         assert self._scheduler is not None
-        context = {"message": "Job processing failed", "job": self, "exception": exc}
+        context: ExceptionHandlerDict = {
+            "message": "Job processing failed",
+            "job": self,
+            "exception": exc,
+        }
         if self._source_traceback is not None:
             context["source_traceback"] = self._source_traceback
         self._scheduler.call_exception_handler(context)

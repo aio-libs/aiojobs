@@ -1,13 +1,9 @@
 .PHONY: all
 all: test
 
-.install-deps: $(shell find requirements -type f)
-	@pip install -r requirements/dev.txt
-	@pre-commit install
-	@touch .install-deps
-
-.develop: .install-deps $(shell find aiojobs -type f)
-	@pip install -e .
+.develop: pyproject.toml uv.lock
+	@uv sync
+	@uv run pre-commit install
 	@touch .develop
 
 .PHONY: setup
@@ -15,22 +11,22 @@ setup: .develop
 
 .PHONY: lint
 lint:
-	pre-commit run --all-files
-	mypy
+	uv run pre-commit run --all-files
+	uv run mypy
 
 
 .PHONY: test
 test: .develop
-	@pytest tests
+	@uv run pytest tests
 
 
 .PHONY: cov
 cov: .develop
-	@PYTHONASYNCIODEBUG=1 pytest --cov=aiojobs tests
-	@pytest --cov=aiojobs --cov-append --cov-report=html --cov-report=term tests
+	@PYTHONASYNCIODEBUG=1 uv run pytest --cov=aiojobs tests
+	@uv run pytest --cov=aiojobs --cov-append --cov-report=html --cov-report=term tests
 	@echo "open file://`pwd`/htmlcov/index.html"
 
 .PHONY: doc
 doc: .develop
-	@make -C docs html SPHINXOPTS="-W -E"
+	@uv run make -C docs html SPHINXOPTS="-W -E"
 	@echo "open file://`pwd`/docs/_build/html/index.html"

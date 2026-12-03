@@ -6,20 +6,20 @@ asyncio applications.
 """
 
 import warnings
-from typing import Optional
+from importlib.metadata import version
 
 from ._job import Job
-from ._scheduler import ExceptionHandler, Scheduler
+from ._scheduler import ExceptionHandler, ExceptionHandlerDict, Scheduler
 
-__version__ = "1.4.0"
+__version__ = version("aiojobs")
 
 
 async def create_scheduler(
     *,
-    close_timeout: Optional[float] = 0.1,
-    limit: Optional[int] = 100,
+    close_timeout: float | None = 0.1,
+    limit: int | None = 100,
     pending_limit: int = 10000,
-    exception_handler: Optional[ExceptionHandler] = None,
+    exception_handler: ExceptionHandler | None = None,
 ) -> Scheduler:
     warnings.warn("Scheduler can now be instantiated directly.", DeprecationWarning)
 
@@ -35,4 +35,10 @@ async def create_scheduler(
     )
 
 
-__all__ = ("Job", "Scheduler", "create_scheduler")
+__all__ = (
+    "ExceptionHandler",
+    "ExceptionHandlerDict",
+    "Job",
+    "Scheduler",
+    "create_scheduler",
+)

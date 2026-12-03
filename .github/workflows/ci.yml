@@ -15,76 +15,54 @@ jobs:
     name: Docs
     runs-on: ubuntu-latest
     steps:
-      - name: Checkhout
-        uses: actions/checkout@v6
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7
         with:
           python-version: 3.13
-      - uses: actions/cache@v5
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-3.13-${{ hashFiles('requirements/*.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
-      - run: make setup
-      - run: make -C docs html SPHINXOPTS="-W -E"
+          enable-cache: true
+      - run: uv sync --locked --group doc --no-dev
+      - run: uv run make -C docs html SPHINXOPTS="-W -E"
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkhout
-        uses: actions/checkout@v6
-      - name: Setup Python 3.13
-        uses: actions/setup-python@v7
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7
         with:
           python-version: 3.13
-      - uses: actions/cache@v5
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-3.9-${{ hashFiles('requirements/*.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
-      - run: make setup
-      - run: pre-commit run --all-files
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pre-commit run --all-files
 
   test:
     name: Test
     runs-on: ubuntu-latest
     strategy:
       matrix:
-         pyver: ['3.9', '3.10', '3.11', '3.12', '3.13']
-         experimental: [false]
-         include:
-           - pyver: "3.14"
-             experimental: true
+         pyver: ['3.11', '3.12', '3.13', '3.14', '3.15']
       fail-fast: true
-    continue-on-error: ${{ matrix.experimental }}
     steps:
-      - name: Checkhout
-        uses: actions/checkout@v6
-      - name: Setup Python ${{ matrix.pyver }}
-        uses: actions/setup-python@v7
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.pyver }}
-          allow-prereleases: true
-          cache: 'pip'
-          cache-dependency-path: 'requirements/*.txt'
+          enable-cache: true
       - name: Install dependencies
-        uses: py-actions/py-dependency-install@v4
-        with:
-          path: requirements/ci.txt
+        run: uv sync --locked --group test --no-dev
       - name: Run mypy
-        run: |
-          mypy
+        run: uv run --no-sync mypy
       - name: Run tests
-        env:
-          PYTHONPATH: .
         run: |
-          pytest tests
-          python -m coverage xml
+          uv run --no-sync pytest tests
+          uv run --no-sync python -m coverage xml
       - name: Upload coverage
         uses: codecov/codecov-action@v7
         with:
@@ -109,23 +87,22 @@ jobs:
     if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
     steps:
     - name: Checkout
-      uses: actions/checkout@v6
-    - name: Setup Python
-      uses: actions/setup-python@v7
+      uses: actions/checkout@v7
+    - name: Setup uv
+      uses: astral-sh/setup-uv@v7
       with:
         python-version: 3.13
-    - name: Install dependencies
-      run:
-        python -m pip install -U pip wheel setuptools build twine
     - name: Build dists
-      run: |
-        python -m build
+      run: uv build
+    - name: Read version
+      id: version
+      run: echo "version=$(uv version --short --color never)" >> "$GITHUB_OUTPUT"
     - name: Make Release
       uses: aio-libs/create-release@v1.6.6
       with:
         changes_file: CHANGES.rst
         name: aiojobs
-        version_file: aiojobs/__init__.py
+        version: ${{ steps.version.outputs.version }}
         github_token: ${{ secrets.GITHUB_TOKEN }}
         pypi_token: ${{ secrets.PYPI_TOKEN }}
         dist_dir: dist

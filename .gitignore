@@ -106,6 +106,5 @@ ENV/
 .idea/
 
 .flake
-.install-deps
 .develop
 !CHANGES
