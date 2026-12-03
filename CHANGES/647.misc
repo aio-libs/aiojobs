@@ -1,0 +1,1 @@
+Switched dependency management to uv; package metadata moved to ``pyproject.toml``.
