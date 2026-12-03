@@ -2,6 +2,72 @@
 requires = ["setuptools >= 84.2.1"]
 build-backend = "setuptools.build_meta"
 
+[project]
+name = "aiojobs"
+dynamic = ["version"]
+description = "Job scheduler for managing background tasks (asyncio)"
+readme = { file = "README.rst", content-type = "text/x-rst" }
+maintainers = [{ name = "aiohttp team", email = "team@aiohttp.org" }]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Framework :: AsyncIO",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX",
+  "Operating System :: MacOS :: MacOS X",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Topic :: Software Development",
+]
+
+[project.optional-dependencies]
+aiohttp = ["aiohttp >= 3.9.0"]
+
+[project.urls]
+"Homepage" = "https://github.com/aio-libs/aiojobs"
+"Chat: Gitter" = "https://gitter.im/aio-libs/Lobby"
+"CI: GitHub Actions" = "https://github.com/aio-libs/aiojobs/actions?query=workflow%3ACI"
+"Coverage: codecov" = "https://codecov.io/github/aio-libs/aiojobs"
+"Docs: Changelog" = "https://aiojobs.readthedocs.io/en/stable/changes.html"
+"Docs: RTD" = "https://aiojobs.readthedocs.io/en/stable/"
+"GitHub: issues" = "https://github.com/aio-libs/aiojobs/issues"
+"GitHub: repo" = "https://github.com/aio-libs/aiojobs"
+
+[dependency-groups]
+test = [
+  "mypy>=2.4.1",
+  "pytest>=9.2.0",
+  "pytest-aiohttp>=1.1.1",
+  "pytest-cov>=7.1.0",
+]
+doc = [
+  "sphinx>=9.2.0",
+]
+dev = [
+  { include-group = "test" },
+  { include-group = "doc" },
+  "pre-commit>=4.7.0",
+  "pytest-sugar>=1.1.1",
+]
+
+[tool.uv.dependency-groups.doc]
+requires-python = ">=3.13"
+
+[tool.setuptools]
+packages = ["aiojobs"]
+include-package-data = true
+
+[tool.setuptools.dynamic]
+version = { attr = "aiojobs.__version__" }
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
