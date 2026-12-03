@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import NoReturn
+from typing import Any, NoReturn
 from unittest import mock
 
 import pytest
@@ -550,6 +550,39 @@ async def test_wait_and_close(scheduler: Scheduler) -> None:
     assert inner_done and outer_done  # type: ignore[unreachable]
     assert len(scheduler._shields) == 0  # type: ignore[unreachable]
     assert len(scheduler._jobs) == 0
+    assert scheduler.closed
+
+
+async def test_wait_and_close_finished_shield(scheduler: Scheduler) -> None:
+    # Regression test for #623: a shielded future that has finished, but whose
+    # _shields.discard callback has not run yet, livelocked wait_and_close().
+    event = asyncio.Event()
+
+    async def inner() -> str:
+        event.set()  # wakes the test before inner's done callbacks run
+        return "ok"
+
+    outer = scheduler.shield(inner())
+    await event.wait()
+    assert len(scheduler._shields) == 1
+    assert all(f.done() for f in scheduler._shields)
+
+    orig_gather = asyncio.gather
+    gather_calls = 0
+
+    def gather(*aws: Any, return_exceptions: bool = False) -> Any:
+        nonlocal gather_calls
+        gather_calls += 1
+        if gather_calls > 1:
+            raise RuntimeError("wait_and_close() did not drop finished shields")
+        return orig_gather(*aws, return_exceptions=return_exceptions)
+
+    with mock.patch("asyncio.gather", gather):
+        await scheduler.wait_and_close()
+
+    assert gather_calls == 1
+    assert await outer == "ok"
+    assert not scheduler._shields
     assert scheduler.closed
 
 
