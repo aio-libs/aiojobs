@@ -602,34 +602,35 @@ async def test_wait_and_close_finished_shield(scheduler: Scheduler) -> None:
     assert scheduler.closed
 
 
-@pytest.mark.skipif(
-    sys.version_info < (3, 12), reason="eager_task_factory is new in 3.12"
-)
-async def test_wait_and_close_finished_job_eager_tasks(scheduler: Scheduler) -> None:
-    # Same livelock as #623, but through _jobs: with an eager task factory the
-    # task wrapping job._wait() of a finished job completes synchronously.
-    loop = asyncio.get_running_loop()
-    event = asyncio.Event()
+if sys.version_info >= (3, 12):  # eager_task_factory is new in 3.12
 
-    async def coro() -> None:
-        await asyncio.sleep(0)
-        event.set()  # wakes the test before the job's done callback runs
+    async def test_wait_and_close_finished_job_eager_tasks(
+        scheduler: Scheduler,
+    ) -> None:
+        # Same livelock as #623, but through _jobs: with an eager task factory the
+        # task wrapping job._wait() of a finished job completes synchronously.
+        loop = asyncio.get_running_loop()
+        event = asyncio.Event()
 
-    loop.set_task_factory(asyncio.eager_task_factory)
-    try:
-        job = await scheduler.spawn(coro())
-        await event.wait()
-        assert job in scheduler
-        assert job._task is not None and job._task.done()
+        async def coro() -> None:
+            await asyncio.sleep(0)
+            event.set()  # wakes the test before the job's done callback runs
 
-        with _fail_on_drain_spin() as calls:
-            await scheduler.wait_and_close()
-    finally:
-        loop.set_task_factory(None)
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            job = await scheduler.spawn(coro())
+            await event.wait()
+            assert job in scheduler
+            assert job._task is not None and job._task.done()
 
-    assert calls == [1]
-    assert not scheduler._jobs
-    assert scheduler.closed
+            with _fail_on_drain_spin() as calls:
+                await scheduler.wait_and_close()
+        finally:
+            loop.set_task_factory(None)
+
+        assert calls == [1]
+        assert not scheduler._jobs
+        assert scheduler.closed
 
 
 async def test_wait_and_close_timeout(scheduler: Scheduler) -> None:
