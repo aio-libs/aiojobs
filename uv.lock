@@ -205,10 +205,6 @@ test = [
     { name = "pytest-cov" },
 ]
 
-[package.group-requires-python]
-dev = ">=3.13"
-doc = ">=3.13"
-
 [package.metadata]
 requires-dist = [{ name = "aiohttp", marker = "extra == 'aiohttp'", specifier = ">=3.9.0" }]
 provides-extras = ["aiohttp"]

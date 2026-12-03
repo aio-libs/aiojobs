@@ -58,11 +58,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --group test --no-dev
       - name: Run mypy
-        run: uv run mypy
+        run: uv run --no-sync mypy
       - name: Run tests
         run: |
-          uv run pytest tests
-          uv run python -m coverage xml
+          uv run --no-sync pytest tests
+          uv run --no-sync python -m coverage xml
       - name: Upload coverage
         uses: codecov/codecov-action@v7
         with:
