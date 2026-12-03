@@ -186,12 +186,11 @@ class Scheduler(Collection[Job[object]]):
                     )
                     await asyncio.shield(gather)
                     # Since Python 3.12 gather() over already finished futures
-                    # completes synchronously, so the await above may not yield
-                    # and the queued _shields.discard callbacks never run.
-                    # Drop finished shields explicitly to avoid a livelock.
-                    self._shields.difference_update(
-                        [f for f in self._shields if f.done()]
-                    )
+                    # completes synchronously (also for jobs with an eager task
+                    # factory), so the await above may not yield and the queued
+                    # done callbacks that remove finished jobs and shields
+                    # never run. Yield explicitly to avoid a livelock.
+                    await asyncio.sleep(0)
         await self.close()
 
     async def close(self) -> None:
