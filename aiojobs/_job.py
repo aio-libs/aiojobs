@@ -5,7 +5,7 @@ from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Generic, TypeVar
 
 if TYPE_CHECKING:
-    from ._scheduler import Scheduler
+    from ._scheduler import ExceptionHandlerDict, Scheduler
 else:
     Scheduler = None
 
@@ -139,7 +139,7 @@ class Job(Generic[_T]):
         except TimeoutError as exc:
             if self._explicit:
                 raise
-            context = {
+            context: ExceptionHandlerDict = {
                 "message": "Job closing timed out",
                 "job": self,
                 "exception": exc,
@@ -177,7 +177,11 @@ class Job(Generic[_T]):
 
     def _report_exception(self, exc: BaseException) -> None:
         assert self._scheduler is not None
-        context = {"message": "Job processing failed", "job": self, "exception": exc}
+        context: ExceptionHandlerDict = {
+            "message": "Job processing failed",
+            "job": self,
+            "exception": exc,
+        }
         if self._source_traceback is not None:
             context["source_traceback"] = self._source_traceback
         self._scheduler.call_exception_handler(context)

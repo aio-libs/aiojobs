@@ -9,7 +9,7 @@ import warnings
 from importlib.metadata import version
 
 from ._job import Job
-from ._scheduler import ExceptionHandler, Scheduler
+from ._scheduler import ExceptionHandler, ExceptionHandlerDict, Scheduler
 
 __version__ = version("aiojobs")
 
@@ -35,4 +35,10 @@ async def create_scheduler(
     )
 
 
-__all__ = ("Job", "Scheduler", "create_scheduler")
+__all__ = (
+    "ExceptionHandler",
+    "ExceptionHandlerDict",
+    "Job",
+    "Scheduler",
+    "create_scheduler",
+)

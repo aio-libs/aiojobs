@@ -140,15 +140,15 @@ Scheduler
       the job is logged by :meth:`call_exception_handler`.
 
 
-   .. attribute:: exception_handler: Callable[[Scheduler, dict[str, Any]], None]
+   .. attribute:: exception_handler: Callable[[Scheduler, ExceptionHandlerDict], None]
 
       A callable with signature
-      ``def cb(scheduler: Scheduler, context: dict[str, Any]) -> None`` or ``None``
-      for default handler.
+      ``def cb(scheduler: Scheduler, context: ExceptionHandlerDict) -> None``
+      or ``None`` for default handler.
 
       Used by :meth:`call_exception_handler`.
 
-   .. method:: call_exception_handler(context: dict[str, Any]) -> None
+   .. method:: call_exception_handler(context: ExceptionHandlerDict) -> None
 
       Log an information about errors in not explicitly awaited jobs
       and jobs that close procedure exceeds :attr:`close_timeout`.
@@ -158,14 +158,23 @@ Scheduler
       behavior could be overridden by passing *exception_handler*
       parameter into :class:`Scheduler`.
 
-      *context* is a :class:`dict` with the following keys:
+      *context* is an :class:`ExceptionHandlerDict`.
 
-      * *message*: error message, :class:`str`
-      * *job*: failed job, :class:`Job` instance
-      * *exception*: caught exception, :exc:`Exception` instance
-      * *source_traceback*: a traceback at the moment of job creation
-        (present only for debug event loops, see also
-        :envvar:`PYTHONASYNCIODEBUG`).
+
+.. class:: ExceptionHandlerDict
+
+   A :class:`~typing.TypedDict` passed as *context* to
+   :meth:`Scheduler.call_exception_handler` and to the *exception_handler*
+   callback, with the following keys:
+
+   * *message*: error message, :class:`str`
+   * *job*: failed job, :class:`Job` instance
+   * *exception*: caught exception, :exc:`BaseException` instance
+   * *source_traceback*: a :class:`traceback.StackSummary` at the moment of
+     job creation (present only for debug event loops, see also
+     :envvar:`PYTHONASYNCIODEBUG`).
+
+   .. versionadded:: 1.5
 
 
 Job

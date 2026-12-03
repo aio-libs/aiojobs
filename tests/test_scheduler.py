@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from aiojobs import Job, Scheduler
+from aiojobs import ExceptionHandlerDict, Job, Scheduler
 
 _MakeScheduler = Callable[..., Awaitable[Scheduler]]
 
@@ -228,7 +228,12 @@ async def test_exception_handler_default(scheduler: Scheduler) -> None:
     handler = mock.Mock()
     event_loop = asyncio.get_running_loop()
     event_loop.set_exception_handler(handler)
-    d = {"a": "b"}
+    job = await scheduler.spawn(asyncio.sleep(0))
+    d: ExceptionHandlerDict = {
+        "message": "msg",
+        "job": job,
+        "exception": RuntimeError(),
+    }
     scheduler.call_exception_handler(d)
     handler.assert_called_with(event_loop, d)
 
