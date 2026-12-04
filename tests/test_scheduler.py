@@ -521,6 +521,49 @@ async def test_close_scheduler_rejects_spawn_waiting_for_capacity(
         await asyncio.gather(submitter, return_exceptions=True)
 
 
+async def test_active_count_matches_running_jobs(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    limit = 2
+    scheduler = await make_scheduler(limit=limit, pending_limit=0)
+    running = 0
+    max_running = 0
+    gates = [asyncio.Event() for _ in range(8)]
+
+    async def run(gate: asyncio.Event) -> None:
+        nonlocal running, max_running
+        running += 1
+        max_running = max(max_running, running)
+        try:
+            await gate.wait()
+        finally:
+            running -= 1
+
+    def check() -> None:
+        assert scheduler.active_count == sum(job.active for job in scheduler)
+        assert scheduler.active_count <= limit
+        assert scheduler.pending_count == sum(job.pending for job in scheduler)
+
+    jobs = [await scheduler.spawn(run(gate)) for gate in gates]
+    check()
+    # Close pending jobs from the middle and the end of the queue.
+    for job in (jobs[3], jobs[7], jobs[5]):
+        await job.close()
+        check()
+    # Finish running jobs one by one; queued ones take their slots.
+    for gate in gates:
+        gate.set()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        check()
+
+    async with asyncio.timeout(1):
+        await scheduler.wait_and_close()
+    assert max_running <= limit
+    assert scheduler.active_count == 0
+    assert scheduler.pending_count == 0
+
+
 async def test_scheduler_concurrency_pending_limit(
     make_scheduler: _MakeScheduler,
 ) -> None:

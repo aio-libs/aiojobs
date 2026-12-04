@@ -45,6 +45,7 @@ class _PendingJobs(asyncio.Queue[Job[object]]):
 class Scheduler(Collection[Job[object]]):
     __slots__ = (
         "_jobs",
+        "_active",
         "_shields",
         "_close_timeout",
         "_wait_timeout",
@@ -71,6 +72,10 @@ class Scheduler(Collection[Job[object]]):
             )
 
         self._jobs: set[Job[object]] = set()
+        # Jobs started by the scheduler that have not finished yet. Kept
+        # separately from the pending queue so the concurrency limit does
+        # not depend on both collections staying in sync.
+        self._active: set[Job[object]] = set()
         self._shields: set[asyncio.Task[object]] = set()
         self._close_timeout = close_timeout
         self._wait_timeout = wait_timeout
@@ -124,7 +129,7 @@ class Scheduler(Collection[Job[object]]):
 
     @property
     def active_count(self) -> int:
-        return len(self._jobs) - self._pending.qsize()
+        return len(self._active)
 
     @property
     def pending_count(self) -> int:
@@ -150,7 +155,7 @@ class Scheduler(Collection[Job[object]]):
         job = Job(coro, self, name=name)
         should_start = self._limit is None or self.active_count < self._limit
         if should_start:
-            job._start()
+            self._start_job(job)
         else:
             try:
                 # wait for free slot in queue
@@ -242,6 +247,7 @@ class Scheduler(Collection[Job[object]]):
                 return_exceptions=True,
             )
             self._jobs.clear()
+            self._active.clear()
         if self._failed_task is not None:
             self._failed_tasks.put_nowait(None)
             await self._failed_task
@@ -262,7 +268,12 @@ class Scheduler(Collection[Job[object]]):
 
     def _done(self, job: Job[object]) -> None:
         self._jobs.discard(job)
+        self._active.discard(job)
         self._start_pending()
+
+    def _start_job(self, job: Job[object]) -> None:
+        self._active.add(job)
+        job._start()
 
     def _start_pending(self) -> None:
         limit = self._limit
@@ -271,7 +282,7 @@ class Scheduler(Collection[Job[object]]):
         while self.pending_count and self.active_count < limit:
             new_job = self._pending.get_nowait()
             self._pending.task_done()
-            new_job._start()
+            self._start_job(new_job)
 
     async def _wait_failed(self) -> None:
         # a coroutine for waiting failed tasks
