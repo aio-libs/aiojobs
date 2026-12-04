@@ -265,7 +265,7 @@ async def test_wait_timeout_closes_queued_job_without_running_it(
     queued_job = await scheduler.spawn(run_queued())
     assert queued_job.pending
 
-    with pytest.raises(asyncio.TimeoutError):
+    with pytest.raises(TimeoutError):
         await queued_job.wait(timeout=0)
 
     assert queued_job.closed
@@ -390,7 +390,7 @@ async def test_close_pending_job_keeps_other_jobs_queued(
 ) -> None:
     scheduler = await make_scheduler(limit=1, pending_limit=2)
     release = asyncio.Event()
-    started: List[str] = []
+    started: list[str] = []
 
     async def run(name: str) -> None:
         started.append(name)
@@ -414,7 +414,7 @@ async def test_close_pending_job_keeps_other_jobs_queued(
     assert scheduler.active_count == 1
     assert scheduler.pending_count == 1
 
-    async with asyncio_timeout(1):
+    async with asyncio.timeout(1):
         replacement = await scheduler.spawn(run("replacement"))
         assert replacement.pending
         release.set()
@@ -430,8 +430,8 @@ async def test_close_pending_job_preserves_waiting_spawner_order(
 ) -> None:
     scheduler = await make_scheduler(limit=1, pending_limit=3)
     release = asyncio.Event()
-    admitted: List[str] = []
-    started: List[str] = []
+    admitted: list[str] = []
+    started: list[str] = []
 
     async def run(name: str) -> None:
         started.append(name)
@@ -456,7 +456,7 @@ async def test_close_pending_job_preserves_waiting_spawner_order(
         assert started == ["active"]
 
         release.set()
-        async with asyncio_timeout(1):
+        async with asyncio.timeout(1):
             queued = await asyncio.gather(*submitters)
             await asyncio.gather(
                 *(job.wait() for job in [active, first, last, *queued])
@@ -490,7 +490,7 @@ async def test_waiting_spawn_starts_after_scheduler_becomes_idle(
         await asyncio.sleep(0)
         await cancelled.close()
 
-        async with asyncio_timeout(1):
+        async with asyncio.timeout(1):
             job = await submitter
             assert await job.wait() == 42
     finally:
@@ -510,7 +510,7 @@ async def test_close_scheduler_rejects_spawn_waiting_for_capacity(
         await asyncio.sleep(0)
         assert not submitter.done()
         await scheduler.close()
-        async with asyncio_timeout(1):
+        async with asyncio.timeout(1):
             with pytest.raises(
                 RuntimeError, match="Scheduling a new job after closing"
             ):
