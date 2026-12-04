@@ -139,7 +139,7 @@ async def test_custom_factory_without_context_kwarg(
     async def work() -> str:
         return value.get()
 
-    loop.set_task_factory(factory)
+    loop.set_task_factory(factory)  # type: ignore[arg-type,unused-ignore]
     try:
         first = await scheduler.spawn(blocker())
         value.set("queued")
@@ -171,7 +171,7 @@ async def test_eager_factory_keeps_spawn_context(
     async def work() -> str:
         return value.get()
 
-    loop.set_task_factory(asyncio.eager_task_factory)
+    loop.set_task_factory(asyncio.eager_task_factory)  # type: ignore[attr-defined,unused-ignore]
     try:
         value.set("immediate")
         first = await scheduler.spawn(blocker())
