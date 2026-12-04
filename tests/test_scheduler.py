@@ -251,6 +251,34 @@ async def test_wait_with_timeout(scheduler: Scheduler) -> None:
     assert len(scheduler) == 0
 
 
+async def test_wait_timeout_closes_queued_job_without_running_it(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1)
+    release = asyncio.Event()
+    queued_started = asyncio.Event()
+
+    async def run_queued() -> None:
+        queued_started.set()
+
+    active_job = await scheduler.spawn(release.wait())
+    queued_job = await scheduler.spawn(run_queued())
+    assert queued_job.pending
+
+    with pytest.raises(TimeoutError):
+        await queued_job.wait(timeout=0)
+
+    assert queued_job.closed
+    assert queued_job not in scheduler
+    assert scheduler.pending_count == 0
+    assert active_job.active
+
+    await scheduler.close()
+    assert not queued_started.is_set()
+    with pytest.raises(asyncio.CancelledError):
+        await queued_job.wait()
+
+
 async def test_timeout_on_closing(make_scheduler: _MakeScheduler) -> None:
     exc_handler = mock.Mock()
     scheduler = await make_scheduler(exception_handler=exc_handler, close_timeout=0.01)
@@ -354,6 +382,186 @@ async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
 
     assert scheduler.active_count == 1
     assert scheduler.pending_count == 1
+
+
+@pytest.mark.parametrize("close_first_pending", [True, False])
+async def test_close_pending_job_keeps_other_jobs_queued(
+    make_scheduler: _MakeScheduler, close_first_pending: bool
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=2)
+    release = asyncio.Event()
+    started: list[str] = []
+
+    async def run(name: str) -> None:
+        started.append(name)
+        await release.wait()
+
+    active_job = await scheduler.spawn(run("active"))
+    first_pending = await scheduler.spawn(run("first"))
+    second_pending = await scheduler.spawn(run("second"))
+    if close_first_pending:
+        closed_job, waiting_job = first_pending, second_pending
+        waiting_name = "second"
+    else:
+        closed_job, waiting_job = second_pending, first_pending
+        waiting_name = "first"
+
+    await closed_job.close()
+
+    assert active_job.active
+    assert waiting_job.pending
+    assert closed_job not in scheduler
+    assert scheduler.active_count == 1
+    assert scheduler.pending_count == 1
+
+    async with asyncio.timeout(1):
+        replacement = await scheduler.spawn(run("replacement"))
+        assert replacement.pending
+        release.set()
+        await asyncio.gather(active_job.wait(), waiting_job.wait(), replacement.wait())
+
+    assert started == ["active", waiting_name, "replacement"]
+    assert scheduler.active_count == 0
+    assert scheduler.pending_count == 0
+
+
+async def test_close_pending_job_preserves_waiting_spawner_order(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=3)
+    release = asyncio.Event()
+    admitted: list[str] = []
+    started: list[str] = []
+
+    async def run(name: str) -> None:
+        started.append(name)
+        await release.wait()
+
+    async def submit(name: str) -> Job[None]:
+        job = await scheduler.spawn(run(name))
+        admitted.append(name)
+        return job
+
+    active = await scheduler.spawn(run("active"))
+    first = await scheduler.spawn(run("first"))
+    cancelled = await scheduler.spawn(run("cancelled"))
+    last = await scheduler.spawn(run("last"))
+    names = ["a", "b", "c", "d"]
+    submitters = [asyncio.create_task(submit(name)) for name in names]
+    try:
+        await asyncio.sleep(0)
+        assert admitted == []
+        await cancelled.close()
+        assert admitted == ["a"]
+        assert started == ["active"]
+
+        release.set()
+        async with asyncio.timeout(1):
+            queued = await asyncio.gather(*submitters)
+            await asyncio.gather(
+                *(job.wait() for job in [active, first, last, *queued])
+            )
+
+        assert admitted == names
+        assert started == ["active", "first", "last", *names]
+    finally:
+        for submitter in submitters:
+            submitter.cancel()
+        await asyncio.gather(*submitters, return_exceptions=True)
+
+
+async def test_waiting_spawn_starts_after_scheduler_becomes_idle(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+    release = asyncio.Event()
+
+    async def result() -> int:
+        return 42
+
+    await scheduler.spawn(release.wait())
+    cancelled = await scheduler.spawn(release.wait())
+    submitter = asyncio.create_task(scheduler.spawn(result()))
+    try:
+        await asyncio.sleep(0)
+        assert not submitter.done()
+
+        release.set()
+        await asyncio.sleep(0)
+        await cancelled.close()
+
+        async with asyncio.timeout(1):
+            job = await submitter
+            assert await job.wait() == 42
+    finally:
+        submitter.cancel()
+        await asyncio.gather(submitter, return_exceptions=True)
+
+
+async def test_close_scheduler_rejects_spawn_waiting_for_capacity(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+    release = asyncio.Event()
+    await scheduler.spawn(release.wait())
+    await scheduler.spawn(release.wait())
+    submitter = asyncio.create_task(scheduler.spawn(release.wait()))
+    try:
+        await asyncio.sleep(0)
+        assert not submitter.done()
+        await scheduler.close()
+        async with asyncio.timeout(1):
+            with pytest.raises(
+                RuntimeError, match="Scheduling a new job after closing"
+            ):
+                await submitter
+        assert scheduler.pending_count == 0
+    finally:
+        submitter.cancel()
+        await asyncio.gather(submitter, return_exceptions=True)
+
+
+async def test_active_count_matches_running_jobs(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    limit = 2
+    scheduler = await make_scheduler(limit=limit, pending_limit=0)
+    running = 0
+    max_running = 0
+    gates = [asyncio.Event() for _ in range(8)]
+
+    async def run(gate: asyncio.Event) -> None:
+        nonlocal running, max_running
+        running += 1
+        max_running = max(max_running, running)
+        try:
+            await gate.wait()
+        finally:
+            running -= 1
+
+    def check() -> None:
+        assert scheduler.active_count == sum(job.active for job in scheduler)
+        assert scheduler.active_count <= limit
+        assert scheduler.pending_count == sum(job.pending for job in scheduler)
+
+    jobs = [await scheduler.spawn(run(gate)) for gate in gates]
+    check()
+    # Close pending jobs from the middle and the end of the queue.
+    for job in (jobs[3], jobs[7], jobs[5]):
+        await job.close()
+        check()
+    # Finish running jobs one by one; queued ones take their slots.
+    for gate in gates:
+        gate.set()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        check()
+
+    async with asyncio.timeout(1):
+        await scheduler.wait_and_close()
+    assert max_running <= limit
+    assert scheduler.active_count == 0
+    assert scheduler.pending_count == 0
 
 
 async def test_scheduler_concurrency_pending_limit(
