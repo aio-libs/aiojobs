@@ -6,8 +6,6 @@ import weakref
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
-import pytest
-
 from aiojobs import Scheduler
 
 _MakeScheduler = Callable[..., Awaitable[Scheduler]]
@@ -153,33 +151,32 @@ async def test_custom_factory_without_context_kwarg(
         loop.set_task_factory(original)
 
 
-@pytest.mark.skipif(
-    sys.version_info < (3, 12), reason="eager_task_factory requires Python 3.12"
-)
-async def test_eager_factory_keeps_spawn_context(
-    make_scheduler: _MakeScheduler,
-) -> None:
-    scheduler = await make_scheduler(limit=1)
-    loop = asyncio.get_running_loop()
-    original = loop.get_task_factory()
-    value = contextvars.ContextVar("value", default="unset")
-    release = asyncio.Event()
+if sys.version_info >= (3, 12):  # eager_task_factory is new in 3.12
 
-    async def blocker() -> None:
-        await release.wait()
+    async def test_eager_factory_keeps_spawn_context(
+        make_scheduler: _MakeScheduler,
+    ) -> None:
+        scheduler = await make_scheduler(limit=1)
+        loop = asyncio.get_running_loop()
+        original = loop.get_task_factory()
+        value = contextvars.ContextVar("value", default="unset")
+        release = asyncio.Event()
 
-    async def work() -> str:
-        return value.get()
+        async def blocker() -> None:
+            await release.wait()
 
-    loop.set_task_factory(asyncio.eager_task_factory)  # type: ignore[attr-defined,unused-ignore]
-    try:
-        value.set("immediate")
-        first = await scheduler.spawn(blocker())
-        value.set("queued")
-        job = await scheduler.spawn(work())
-        value.set("releaser")
-        release.set()
-        await first.wait()
-        assert await job.wait() == "queued"
-    finally:
-        loop.set_task_factory(original)
+        async def work() -> str:
+            return value.get()
+
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            value.set("immediate")
+            first = await scheduler.spawn(blocker())
+            value.set("queued")
+            job = await scheduler.spawn(work())
+            value.set("releaser")
+            release.set()
+            await first.wait()
+            assert await job.wait() == "queued"
+        finally:
+            loop.set_task_factory(original)
