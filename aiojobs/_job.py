@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import sys
 import traceback
 from collections.abc import Coroutine
@@ -15,6 +16,7 @@ _T = TypeVar("_T", covariant=True)
 class Job(Generic[_T]):
     __slots__ = (
         "_coro",
+        "_context",
         "_scheduler",
         "_name",
         "_started",
@@ -31,6 +33,7 @@ class Job(Generic[_T]):
         name: str | None = None,
     ):
         self._coro = coro
+        self._context: contextvars.Context | None = contextvars.copy_context()
         self._scheduler: Scheduler | None = scheduler
         self._name = name
         loop = asyncio.get_running_loop()
@@ -156,7 +159,17 @@ class Job(Generic[_T]):
 
     def _start(self) -> None:
         assert self._task is None
-        self._task = asyncio.create_task(self._coro, name=self._name)
+        loop = asyncio.get_running_loop()
+        context = self._context
+        assert context is not None  # _start runs once per job.
+        if loop.get_task_factory() is None:
+            self._task = loop.create_task(self._coro, name=self._name, context=context)
+        else:
+            # Custom task factories may not accept the context= keyword.
+            self._task = context.run(loop.create_task, self._coro, name=self._name)
+        # The task owns the context from here on; dropping the reference
+        # lets a finished job release spawn-time context variable values.
+        self._context = None
         self._task.add_done_callback(self._done_callback)
         self._started.set_result(None)
 

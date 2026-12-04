@@ -1,0 +1,1 @@
+Queued jobs now run in the context of the code that called ``Scheduler.spawn()`` instead of the context of the job whose completion started them.
