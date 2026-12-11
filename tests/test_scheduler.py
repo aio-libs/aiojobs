@@ -356,6 +356,41 @@ async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
     assert scheduler.pending_count == 1
 
 
+async def test_pending_queue_put_starts_job(make_scheduler: _MakeScheduler) -> None:
+    # A spawn() unblocked by a finishing job must not leave its job queued
+    # forever: _done() hands the freed slot to the job that is already in the
+    # queue and returns early while the queue is still empty, so the putter
+    # has to run the start loop itself.
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+    fut: asyncio.Future[None] = asyncio.Future()
+
+    async def job1_coro() -> None:
+        await fut
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    async def job2_coro() -> None:
+        pass
+
+    async def job3_coro() -> int:
+        return 1
+
+    await scheduler.spawn(job1_coro())
+    j2 = await scheduler.spawn(job2_coro())
+
+    spawner = asyncio.create_task(scheduler.spawn(job3_coro()))
+    await asyncio.sleep(0)
+
+    fut.set_result(None)
+    closer = asyncio.create_task(j2.close())
+
+    j3 = await spawner
+    await closer
+
+    assert not j3.pending
+    assert await asyncio.wait_for(j3.wait(), timeout=1) == 1
+
+
 async def test_scheduler_concurrency_pending_limit(
     make_scheduler: _MakeScheduler,
 ) -> None:

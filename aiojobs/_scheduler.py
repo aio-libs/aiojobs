@@ -135,6 +135,12 @@ class Scheduler(Collection[Job[object]]):
                 await job.close()
                 raise
         self._jobs.add(job)
+        if not should_start:
+            # Room in the queue was only granted because a running job
+            # finished in the meantime; _done() already handed that slot to
+            # another job and returned early when the queue was still empty,
+            # so nothing else will start the job we just queued.
+            self._start_pending()
         return job
 
     def shield(self, arg: _FutureLike[_T]) -> asyncio.Future[_T]:
@@ -230,20 +236,19 @@ class Scheduler(Collection[Job[object]]):
 
     def _done(self, job: Job[object]) -> None:
         self._jobs.discard(job)
-        if not self.pending_count:
+        self._start_pending()
+
+    def _start_pending(self) -> None:
+        if self._limit is None:
+            # No pending jobs when limit is None
             return
-        # No pending jobs when limit is None
-        # Safe to subtract.
-        ntodo = self._limit - self.active_count  # type: ignore[operator]
-        i = 0
-        while i < ntodo:
-            if not self.pending_count:
-                return
+        ntodo = self._limit - self.active_count
+        while ntodo > 0 and self.pending_count:
             new_job = self._pending.get_nowait()
             if new_job.closed:
                 continue
             new_job._start()
-            i += 1
+            ntodo -= 1
 
     async def _wait_failed(self) -> None:
         # a coroutine for waiting failed tasks
