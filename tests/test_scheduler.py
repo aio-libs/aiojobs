@@ -554,6 +554,66 @@ async def test_cancel_during_context_exit(scheduler: Scheduler) -> None:
     assert len(scheduler) == 0
 
 
+@pytest.mark.parametrize("repeat", [False, True])
+async def test_cancel_during_close(scheduler: Scheduler, repeat: bool) -> None:
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    cleaned = asyncio.Event()
+
+    async def worker() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+            cleaned.set()
+
+    job = await scheduler.spawn(worker())
+    task = asyncio.create_task(scheduler.wait_and_close(timeout=0))
+    await asyncio.wait_for(cleaning.wait(), 1)
+    task.cancel("stopping")
+    if repeat:
+        await asyncio.sleep(0)
+        task.cancel("again")
+    release.set()
+    with pytest.raises(asyncio.CancelledError, match="stopping"):
+        await task
+
+    assert cleaned.is_set()
+    assert job.closed
+    assert scheduler.closed
+    assert scheduler._failed_task is not None
+    assert scheduler._failed_task.done()
+
+
+async def test_cancel_during_context_exit_with_close_error() -> None:
+    failure = OSError("close failed")
+    started = asyncio.Event()
+
+    class FailingScheduler(Scheduler):
+        async def close(self) -> None:
+            await super().close()
+            raise failure
+
+    async def worker() -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    scheduler = FailingScheduler()
+
+    async def run() -> None:
+        async with scheduler:
+            await scheduler.spawn(worker())
+
+    task = asyncio.create_task(run())
+    await started.wait()
+    task.cancel("stopping")
+    with pytest.raises(asyncio.CancelledError, match="stopping") as raised:
+        await task
+    assert raised.value.__cause__ is failure
+    assert scheduler.closed
+
+
 async def test_wait_and_close(scheduler: Scheduler) -> None:
     inner_done = outer_done = False
 
