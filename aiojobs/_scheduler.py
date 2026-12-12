@@ -226,12 +226,15 @@ class Scheduler(Collection[Job[object]]):
             # timeout the caller must still be able to interrupt a stuck job.
             while not closing.done():
                 try:
-                    await asyncio.shield(closing)
+                    await asyncio.wait({closing})
                 except asyncio.CancelledError as exc:
                     if cancelled is None:
                         cancelled = exc
                     if self._close_timeout is None:
                         closing.cancel()
+            # A cancelled gather stores CancelledError even with return_exceptions.
+            with suppress(asyncio.CancelledError):
+                closing.result()
             self._jobs.clear()
         if self._failed_task is not None:
             self._failed_tasks.put_nowait(None)
