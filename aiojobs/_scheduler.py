@@ -176,7 +176,7 @@ class Scheduler(Collection[Job[object]]):
     async def wait_and_close(self, timeout: float | None = None) -> None:
         if timeout is None:
             timeout = self._wait_timeout
-        with suppress(TimeoutError):
+        try:
             async with asyncio.timeout(timeout):
                 while self._jobs or self._shields:
                     gather = asyncio.gather(
@@ -191,12 +191,35 @@ class Scheduler(Collection[Job[object]]):
                     # done callbacks that remove finished jobs and shields
                     # never run. Yield explicitly to avoid a livelock.
                     await asyncio.sleep(0)
+        except TimeoutError:
+            pass
+        except BaseException as error:
+            try:
+                await self.close()
+            except BaseException as close_error:
+                raise error from close_error
+            raise
         await self.close()
 
     async def close(self) -> None:
         if self._closed:
             return
         self._closed = True  # prevent adding new jobs
+
+        cancelled: asyncio.CancelledError | None = None
+
+        async def wait_for_cleanup(
+            future: asyncio.Future[Any], *, interruptible: bool = False
+        ) -> None:
+            nonlocal cancelled
+            while not future.done():
+                try:
+                    await asyncio.wait({future})
+                except asyncio.CancelledError as exc:
+                    if cancelled is None:
+                        cancelled = exc
+                    if interruptible:
+                        future.cancel()
 
         jobs = self._jobs
         if jobs or self._shields:
@@ -208,15 +231,25 @@ class Scheduler(Collection[Job[object]]):
             for f in self._shields:
                 f.cancel()
 
-            await asyncio.gather(
+            closing = asyncio.gather(
                 *(job._close(self._close_timeout) for job in jobs),
                 *(asyncio.wait_for(f, self._close_timeout) for f in self._shields),
                 return_exceptions=True,
             )
+            # Without a timeout the caller must still be able to interrupt a stuck job.
+            await wait_for_cleanup(closing, interruptible=self._close_timeout is None)
+            # A cancelled gather stores CancelledError even with return_exceptions.
+            with suppress(asyncio.CancelledError):
+                closing.result()
             self._jobs.clear()
         if self._failed_task is not None:
             self._failed_tasks.put_nowait(None)
-            await self._failed_task
+            # A second cancellation must not interrupt the monitor or replace
+            # the first cancellation received while closing the jobs.
+            await wait_for_cleanup(self._failed_task)
+            self._failed_task.result()
+        if cancelled is not None:
+            raise cancelled
 
     def call_exception_handler(self, context: ExceptionHandlerDict) -> None:
         if self._exception_handler is None:

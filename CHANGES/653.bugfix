@@ -1,0 +1,2 @@
+Fixed a leak of running jobs when cancellation interrupted the scheduler
+while it waited for jobs to finish on context manager exit.
