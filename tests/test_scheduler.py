@@ -528,6 +528,32 @@ async def test_shielded_task_continues(scheduler: Scheduler) -> None:
     assert len(scheduler._shields) == 0  # type: ignore[unreachable]
 
 
+async def test_cancel_during_context_exit(scheduler: Scheduler) -> None:
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def worker() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    async def run() -> None:
+        async with scheduler:
+            await scheduler.spawn(worker())
+
+    task = asyncio.create_task(run())
+    await started.wait()  # The context is waiting for the worker to finish.
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert scheduler.closed
+    assert stopped.is_set()
+    assert len(scheduler) == 0
+
+
 async def test_wait_and_close(scheduler: Scheduler) -> None:
     inner_done = outer_done = False
 

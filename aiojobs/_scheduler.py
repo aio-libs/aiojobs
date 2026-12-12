@@ -176,7 +176,7 @@ class Scheduler(Collection[Job[object]]):
     async def wait_and_close(self, timeout: float | None = None) -> None:
         if timeout is None:
             timeout = self._wait_timeout
-        with suppress(TimeoutError):
+        try:
             async with asyncio.timeout(timeout):
                 while self._jobs or self._shields:
                     gather = asyncio.gather(
@@ -191,7 +191,10 @@ class Scheduler(Collection[Job[object]]):
                     # done callbacks that remove finished jobs and shields
                     # never run. Yield explicitly to avoid a livelock.
                     await asyncio.sleep(0)
-        await self.close()
+        except TimeoutError:
+            pass
+        finally:
+            await self.close()
 
     async def close(self) -> None:
         if self._closed:
