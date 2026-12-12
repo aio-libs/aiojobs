@@ -586,6 +586,46 @@ async def test_cancel_during_close(scheduler: Scheduler, repeat: bool) -> None:
     assert scheduler._failed_task.done()
 
 
+@pytest.mark.parametrize("interrupt_jobs", [False, True])
+async def test_cancel_during_monitor_join(interrupt_jobs: bool) -> None:
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    joining = asyncio.Event()
+    finish = asyncio.Event()
+
+    class PausedScheduler(Scheduler):
+        async def _wait_failed(self) -> None:
+            await super()._wait_failed()
+            joining.set()
+            await finish.wait()
+
+    async def worker() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+
+    scheduler = PausedScheduler()
+    await scheduler.spawn(worker())
+    task = asyncio.create_task(scheduler.close())
+    await asyncio.wait_for(cleaning.wait(), 1)
+    if interrupt_jobs:
+        task.cancel("jobs")
+    release.set()
+    await asyncio.wait_for(joining.wait(), 1)
+    task.cancel("monitor")
+    finish.set()
+
+    with pytest.raises(asyncio.CancelledError) as raised:
+        await task
+    expected = "jobs" if interrupt_jobs else "monitor"
+    assert raised.value.args == (expected,)
+    assert scheduler._failed_task is not None
+    assert scheduler._failed_task.done()
+    assert not scheduler._failed_task.cancelled()
+
+
 async def test_cancel_unbounded_close() -> None:
     scheduler = Scheduler(close_timeout=None)
     cleaning = asyncio.Event()

@@ -206,7 +206,21 @@ class Scheduler(Collection[Job[object]]):
             return
         self._closed = True  # prevent adding new jobs
 
-        cancelled = None
+        cancelled: asyncio.CancelledError | None = None
+
+        async def wait_for_cleanup(
+            future: asyncio.Future[Any], *, interruptible: bool = False
+        ) -> None:
+            nonlocal cancelled
+            while not future.done():
+                try:
+                    await asyncio.wait({future})
+                except asyncio.CancelledError as exc:
+                    if cancelled is None:
+                        cancelled = exc
+                    if interruptible:
+                        future.cancel()
+
         jobs = self._jobs
         if jobs or self._shields:
             # cleanup pending queue
@@ -222,23 +236,18 @@ class Scheduler(Collection[Job[object]]):
                 *(asyncio.wait_for(f, self._close_timeout) for f in self._shields),
                 return_exceptions=True,
             )
-            # Shield bounded cleanup from repeated cancellation. Without a
-            # timeout the caller must still be able to interrupt a stuck job.
-            while not closing.done():
-                try:
-                    await asyncio.wait({closing})
-                except asyncio.CancelledError as exc:
-                    if cancelled is None:
-                        cancelled = exc
-                    if self._close_timeout is None:
-                        closing.cancel()
+            # Without a timeout the caller must still be able to interrupt a stuck job.
+            await wait_for_cleanup(closing, interruptible=self._close_timeout is None)
             # A cancelled gather stores CancelledError even with return_exceptions.
             with suppress(asyncio.CancelledError):
                 closing.result()
             self._jobs.clear()
         if self._failed_task is not None:
             self._failed_tasks.put_nowait(None)
-            await self._failed_task
+            # A second cancellation must not interrupt the monitor or replace
+            # the first cancellation received while closing the jobs.
+            await wait_for_cleanup(self._failed_task)
+            self._failed_task.result()
         if cancelled is not None:
             raise cancelled
 
