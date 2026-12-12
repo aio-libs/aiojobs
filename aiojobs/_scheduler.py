@@ -134,6 +134,12 @@ class Scheduler(Collection[Job[object]]):
             except asyncio.CancelledError:
                 await job.close()
                 raise
+            if self._closed:
+                # close() drained the queue. Remove the job just inserted
+                # so the next blocked producer can wake and exit too.
+                self._pending.get_nowait()
+                coro.close()
+                raise RuntimeError("Scheduling a new job after closing")
         self._jobs.add(job)
         return job
 
