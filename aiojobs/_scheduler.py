@@ -222,14 +222,16 @@ class Scheduler(Collection[Job[object]]):
                 *(asyncio.wait_for(f, self._close_timeout) for f in self._shields),
                 return_exceptions=True,
             )
-            # A cancelled caller must not cancel the jobs a second time while
-            # they are cleaning up or leave the failed-task monitor running.
+            # Shield bounded cleanup from repeated cancellation. Without a
+            # timeout the caller must still be able to interrupt a stuck job.
             while not closing.done():
                 try:
                     await asyncio.shield(closing)
                 except asyncio.CancelledError as exc:
                     if cancelled is None:
                         cancelled = exc
+                    if self._close_timeout is None:
+                        closing.cancel()
             self._jobs.clear()
         if self._failed_task is not None:
             self._failed_tasks.put_nowait(None)

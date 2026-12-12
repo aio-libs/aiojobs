@@ -586,6 +586,41 @@ async def test_cancel_during_close(scheduler: Scheduler, repeat: bool) -> None:
     assert scheduler._failed_task.done()
 
 
+async def test_cancel_unbounded_close() -> None:
+    scheduler = Scheduler(close_timeout=None)
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def worker() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            try:
+                await release.wait()
+            finally:
+                stopped.set()
+
+    job = await scheduler.spawn(worker())
+    task = asyncio.create_task(scheduler.close())
+    await asyncio.wait_for(cleaning.wait(), 1)
+    task.cancel("stopping")
+    try:
+        done, _ = await asyncio.wait({task}, timeout=1)
+        assert task in done
+        assert stopped.is_set()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError, match="stopping"):
+            await task
+
+    assert job.closed
+    assert scheduler.closed
+    assert scheduler._failed_task is not None
+    assert scheduler._failed_task.done()
+
+
 async def test_cancel_during_context_exit_with_close_error() -> None:
     failure = OSError("close failed")
     started = asyncio.Event()
