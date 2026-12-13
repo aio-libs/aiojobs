@@ -242,13 +242,14 @@ class Scheduler(Collection[Job[object]]):
         if self._limit is None:
             # No pending jobs when limit is None
             return
-        ntodo = self._limit - self.active_count
-        while ntodo > 0 and self.pending_count:
+        # Re-read active_count for every start: a job started here may run
+        # eagerly and spawn more jobs, which takes slots away from the budget
+        # that was available before the loop started anything.
+        while self.pending_count and self.active_count < self._limit:
             new_job = self._pending.get_nowait()
             if new_job.closed:
                 continue
             new_job._start()
-            ntodo -= 1
 
     async def _wait_failed(self) -> None:
         # a coroutine for waiting failed tasks
