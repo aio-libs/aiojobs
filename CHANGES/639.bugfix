@@ -1,0 +1,2 @@
+Closing a job that has not started now frees a queue position without freeing
+the concurrency slot occupied by a running job. Remaining jobs keep their order.
