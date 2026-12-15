@@ -162,7 +162,9 @@ class Scheduler(Collection[Job[object]]):
                 await self._pending.put(job)
                 self._check_open()
             except (asyncio.CancelledError, RuntimeError):
-                await job.close()
+                # Job.close() starts the coroutine under an eager task factory.
+                self._discard_pending(job)
+                coro.close()
                 raise
         self._jobs.add(job)
         if not should_start:
@@ -273,7 +275,11 @@ class Scheduler(Collection[Job[object]]):
 
     def _start_job(self, job: Job[object]) -> None:
         self._active.add(job)
-        job._start()
+        try:
+            job._start()
+        except BaseException:
+            self._active.discard(job)
+            raise
 
     def _start_pending(self) -> None:
         limit = self._limit

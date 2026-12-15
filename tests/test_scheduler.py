@@ -33,6 +33,31 @@ async def test_spawn(scheduler: Scheduler) -> None:
     assert job in scheduler
 
 
+async def test_failed_start_releases_active_slot(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1)
+    # Initialize the scheduler's background task before rejecting job starts.
+    first = await scheduler.spawn(asyncio.sleep(0))
+    await first.wait()
+
+    loop = asyncio.get_running_loop()
+    previous = loop.get_task_factory()
+    coro = asyncio.sleep(0)
+    loop.set_task_factory(mock.Mock(side_effect=RuntimeError("start rejected")))
+    try:
+        with pytest.raises(RuntimeError, match="start rejected"):
+            await scheduler.spawn(coro)
+    finally:
+        loop.set_task_factory(previous)
+        coro.close()
+
+    assert scheduler.active_count == 0
+    job = await scheduler.spawn(asyncio.sleep(0, result=42))
+    assert job.active
+    assert await job.wait() == 42
+
+
 async def test_spawn_non_bound_loop() -> None:
     loop = asyncio.get_running_loop()
 
@@ -811,6 +836,34 @@ async def test_wait_and_close_finished_shield(scheduler: Scheduler) -> None:
 
 
 if sys.version_info >= (3, 12):  # eager_task_factory is new in 3.12
+
+    async def test_rejected_spawn_never_runs_eagerly(
+        make_scheduler: _MakeScheduler,
+    ) -> None:
+        scheduler = await make_scheduler(limit=1, pending_limit=1)
+        gate = asyncio.Event()
+        await scheduler.spawn(gate.wait())
+        await scheduler.spawn(gate.wait())
+        ran = asyncio.Event()
+
+        async def rejected() -> None:
+            ran.set()
+
+        loop = asyncio.get_running_loop()
+        previous = loop.get_task_factory()
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            submitter = asyncio.create_task(scheduler.spawn(rejected()))
+            assert not submitter.done()
+            await scheduler.close()
+            with pytest.raises(
+                RuntimeError, match="Scheduling a new job after closing"
+            ):
+                await submitter
+        finally:
+            loop.set_task_factory(previous)
+        assert not ran.is_set()
+        assert scheduler.pending_count == 0
 
     async def test_wait_and_close_finished_job_eager_tasks(
         scheduler: Scheduler,
