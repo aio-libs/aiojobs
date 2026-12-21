@@ -84,8 +84,8 @@ class Job(Generic[_T]):
 
     async def _do_wait(self, timeout: float | None) -> _T:
         async with asyncio.timeout(timeout):
-            # TODO: add a test for waiting for a pending coro
-            await self._started
+            # A wait timeout must not cancel the shared start notification.
+            await asyncio.shield(self._started)
             assert self._task is not None  # Task should have been created before this.
             return await self._task
 
@@ -120,6 +120,8 @@ class Job(Generic[_T]):
     async def _close(self, timeout: float | None) -> None:
         self._closed = True
         if self._task is None:
+            assert self._scheduler is not None
+            self._scheduler._discard_pending(self)
             # the task is closed immediately without actual execution
             # it prevents a warning like
             # RuntimeWarning: coroutine 'coro' was never awaited
