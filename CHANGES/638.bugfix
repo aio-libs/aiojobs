@@ -1,0 +1,1 @@
+Fixed a queued job never starting when ``Scheduler.spawn()`` was waiting for room in the pending queue and the slot was freed by a finishing job while the queue was still empty.
