@@ -63,20 +63,6 @@ dev = [
 packages = ["aiojobs"]
 include-package-data = true
 
-[tool.ruff]
-target-version = "py311"
-line-length = 88
-
-[tool.ruff.lint]
-select = [
-  "E",  # pycodestyle errors
-  "W",  # pycodestyle warnings
-  "F",  # pyflakes
-  "I",  # isort
-  "UP",  # pyupgrade
-  "RUF100",  # unused noqa
-]
-
 [tool.towncrier]
 package = "aiojobs"
 filename = "CHANGES.rst"
