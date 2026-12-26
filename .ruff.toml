@@ -1,0 +1,12 @@
+line-length = 88
+target-version = "py311"
+
+[lint]
+select = [
+  "E",  # pycodestyle errors
+  "F",  # pyflakes
+  "I",  # isort
+  "RUF100",  # unused noqa
+  "UP",  # pyupgrade
+  "W",  # pycodestyle warnings
+]
