@@ -308,6 +308,17 @@ async def test_pending_limit(make_scheduler: _MakeScheduler) -> None:
     assert s2.pending_limit == 2
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+def test_limit_must_be_positive(limit: int) -> None:
+    with pytest.raises(ValueError, match="limit must be positive"):
+        Scheduler(limit=limit)
+
+
+def test_pending_limit_must_not_be_negative() -> None:
+    with pytest.raises(ValueError, match="pending_limit must not be negative"):
+        Scheduler(pending_limit=-1)
+
+
 async def test_pending_queue_infinite(make_scheduler: _MakeScheduler) -> None:
     scheduler = await make_scheduler(limit=1)
 

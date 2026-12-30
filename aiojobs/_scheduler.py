@@ -44,6 +44,10 @@ class Scheduler(Collection[Job[object]]):
         pending_limit: int = 10000,
         exception_handler: ExceptionHandler | None = None,
     ):
+        if limit is not None and limit <= 0:
+            raise ValueError("limit must be positive or None")
+        if pending_limit < 0:
+            raise ValueError("pending_limit must not be negative")
         if exception_handler is not None and not callable(exception_handler):
             raise TypeError(
                 f"A callable object or None is expected, got {exception_handler!r}"
