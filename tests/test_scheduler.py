@@ -176,6 +176,24 @@ async def test_exception_on_close(make_scheduler: _MakeScheduler) -> None:
     exc_handler.assert_called_with(scheduler, expect)
 
 
+async def test_base_exception_does_not_escape_close() -> None:
+    exc_handler = mock.Mock()
+    scheduler = Scheduler(exception_handler=exc_handler)
+
+    class JobAbort(BaseException):
+        pass
+
+    async def coro() -> NoReturn:
+        raise JobAbort("job failed")
+
+    await scheduler.spawn(coro())
+    await asyncio.sleep(0)
+
+    await scheduler.close()
+
+    assert exc_handler.call_count == 1
+
+
 async def test_close_timeout(make_scheduler: _MakeScheduler) -> None:
     s1 = await make_scheduler()
     assert s1.close_timeout == 0.1
