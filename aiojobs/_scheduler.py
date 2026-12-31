@@ -252,8 +252,9 @@ class Scheduler(Collection[Job[object]]):
             task = await self._failed_tasks.get()
             if task is None:
                 return  # closing
-            # Await the failed task to suppress the "exception was never
+            # Retrieve the exception to suppress the "exception was never
             # retrieved" warning; call_exception_handler() has already been
-            # called by Job._done_callback.
-            with suppress(Exception):
-                await task  # should raise exception
+            # called by Job._done_callback. Awaiting the task here would
+            # re-raise BaseException subclasses from Scheduler.close().
+            if not task.cancelled():
+                task.exception()
