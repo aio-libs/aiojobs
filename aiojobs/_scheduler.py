@@ -138,6 +138,8 @@ class Scheduler(Collection[Job[object]]):
         return job
 
     def shield(self, arg: _FutureLike[_T]) -> asyncio.Future[_T]:
+        if self._closed:
+            raise RuntimeError("Shielding a new task after closing")
         inner = asyncio.ensure_future(arg)
         if inner.done():
             return inner
