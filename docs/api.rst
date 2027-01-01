@@ -103,11 +103,10 @@ Scheduler
       The job might be started immediately or pushed into pending list
       if concurrency :attr:`limit` exceeded.
 
-      If :attr:`pending_count` is greater than :attr:`pending_limit`
-      and the limit is *finite* (not ``0``) the method suspends
-      execution without scheduling a new job (adding it into pending
-      queue) until penging queue size will be reduced to have a free
-      slot.
+      When the pending queue reaches a finite :attr:`pending_limit`
+      (a nonzero limit), this method waits for a free slot. If the
+      scheduler closes while waiting, it closes the unscheduled coroutine
+      and raises :exc:`RuntimeError`.
 
       .. versionchanged:: 0.2
 

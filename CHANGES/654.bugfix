@@ -1,0 +1,2 @@
+Reject calls waiting for pending queue capacity when the scheduler closes, and
+close their unscheduled coroutines.

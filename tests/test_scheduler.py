@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import sys
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -354,6 +355,44 @@ async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
 
     assert scheduler.active_count == 1
     assert scheduler.pending_count == 1
+
+
+@pytest.mark.parametrize("pending_limit", [1, 2])
+async def test_close_rejects_all_blocked_spawns(
+    make_scheduler: _MakeScheduler, pending_limit: int
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=pending_limit)
+    blocking_job = asyncio.Event()
+    for _ in range(1 + pending_limit):
+        await scheduler.spawn(blocking_job.wait())
+
+    coroutines = [blocking_job.wait() for _ in range(3)]
+    producers = [asyncio.create_task(scheduler.spawn(coro)) for coro in coroutines]
+    await asyncio.sleep(0)
+    assert all(not task.done() for task in producers)
+
+    try:
+        await scheduler.close()
+        done, pending = await asyncio.wait(producers, timeout=1)
+        assert not pending
+        for task in done:
+            with pytest.raises(
+                RuntimeError, match="Scheduling a new job after closing"
+            ):
+                task.result()
+        assert all(
+            inspect.getcoroutinestate(coro) == inspect.CORO_CLOSED
+            for coro in coroutines
+        )
+        assert len(scheduler) == scheduler.pending_count == scheduler.active_count == 0
+    finally:
+        for task in producers:
+            task.cancel()
+        for outcome in await asyncio.gather(*producers, return_exceptions=True):
+            if isinstance(outcome, Job):
+                await outcome.close()
+        for coro in coroutines:
+            coro.close()
 
 
 async def test_scheduler_concurrency_pending_limit(
