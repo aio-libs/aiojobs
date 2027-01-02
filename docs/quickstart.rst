@@ -94,25 +94,52 @@ email sending and returning HTTP response as fast as possible.
 
 Both needs could be solved by *aiojobs.aiohttp* integration module.
 
-The library has two helpers: :func:`setup` for installing web
-application initialization and finalization hooks and :func:`spawn`
-for spawning new jobs:
+Use :func:`setup` to attach a scheduler to the application and :func:`spawn`
+to enqueue jobs from a request handler. This runnable example accepts a
+request, returns HTTP 202, and records an event in the background:
 
 .. code-block:: python
 
+   import asyncio
+
    from aiohttp import web
+
    from aiojobs.aiohttp import setup, spawn
-   import aiojobs
-
-   async def handler(request):
-       await spawn(request, coro())
-       return web.Response()
-
-   app = web.Application()
-   app.router.add_get('/', handler)
-   setup(app)
 
 
+   async def record_event() -> None:
+       await asyncio.sleep(1)  # Simulate a slow write.
+       print("event recorded")
+
+
+   async def handler(request: web.Request) -> web.Response:
+       await spawn(request, record_event())
+       return web.Response(status=202, text="Accepted")
+
+
+   if __name__ == "__main__":
+       app = web.Application()
+       app.router.add_post("/events", handler)
+       setup(app)
+       web.run_app(app, host="127.0.0.1", port=8080)
+
+Save the example as ``app.py``, then run:
+
+.. code-block:: bash
+
+   pip install "aiojobs[aiohttp]"
+   python app.py
+
+In another terminal, send a request:
+
+.. code-block:: bash
+
+   curl -i -X POST http://127.0.0.1:8080/events
+
+HTTP 202 means the scheduler accepted the job, not that the event was already
+recorded. On normal application shutdown, the cleanup hook lets outstanding
+jobs finish within the scheduler's shutdown timeout. These jobs are in memory
+and will not survive a process crash.
 
 
 Future reading
