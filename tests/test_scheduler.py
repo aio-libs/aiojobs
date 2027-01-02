@@ -494,6 +494,39 @@ async def test_run_after_close(scheduler: Scheduler) -> None:
         del coro
 
 
+async def test_shield_after_close(scheduler: Scheduler) -> None:
+    await scheduler.close()
+    pending: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    with pytest.raises(RuntimeError, match="after closing"):
+        _ = scheduler.shield(pending)
+    assert not pending.done()
+    assert not scheduler._shields
+    pending.set_result(None)
+
+
+async def test_shield_during_close(scheduler: Scheduler) -> None:
+    started = asyncio.Event()
+    rejected = asyncio.Event()
+
+    async def worker() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            coro = asyncio.sleep(0)
+            try:
+                _ = scheduler.shield(coro)
+            except RuntimeError:
+                coro.close()
+                rejected.set()
+
+    await scheduler.spawn(worker())
+    await started.wait()
+    await scheduler.close()
+    assert rejected.is_set()
+    assert not scheduler._shields
+
+
 async def test_shield(scheduler: Scheduler) -> None:
     async def coro() -> str:
         await asyncio.sleep(0)
@@ -505,11 +538,12 @@ async def test_shield(scheduler: Scheduler) -> None:
 
 
 async def test_shielded_task_continues(scheduler: Scheduler) -> None:
+    release = asyncio.Event()
     completed = False
 
     async def inner() -> None:
         nonlocal completed
-        await asyncio.sleep(0.1)
+        await release.wait()
         completed = True
 
     async def outer() -> None:
@@ -523,7 +557,8 @@ async def test_shielded_task_continues(scheduler: Scheduler) -> None:
 
     assert not completed
     assert len(scheduler._shields) == 1
-    await asyncio.sleep(0.11)
+    release.set()
+    await scheduler.wait_and_close()
     assert completed
     assert len(scheduler._shields) == 0  # type: ignore[unreachable]
 

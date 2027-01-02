@@ -1,0 +1,1 @@
+Reject new calls to ``Scheduler.shield()`` once shutdown has started so shielded tasks cannot escape cleanup.

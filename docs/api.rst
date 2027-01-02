@@ -123,6 +123,9 @@ Scheduler
       used to ensure that shielded tasks will actually be completed on
       application shutdown.
 
+      Raises :exc:`RuntimeError` once :meth:`close` has started. The caller
+      retains ownership of the rejected awaitable.
+
    .. py:method:: wait_and_close(timeout: float | None = None) -> None
       :async:
 
